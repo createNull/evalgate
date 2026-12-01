@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.5.5",
     "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
     "scipy>=1.18.1",
     "typer>=0.29.3",
 ]
@@ -92,4 +93,5 @@ dev = [
     "ruff>=0.17.6",
     "scipy-stubs>=1.18.1.1",
     "types-jsonschema>=4.26.0.20261006",
+    "types-pyyaml>=6.0.12.20261122",
 ]
