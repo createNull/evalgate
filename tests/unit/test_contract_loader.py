@@ -1,6 +1,7 @@
 """Loader behaviour: files, directories, line numbers, duplicates and error formatting."""
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from evalgate.contract import (
     ValidationIssue,
     load_results,
 )
+from evalgate.contract.loader import MAX_ISSUES_SHOWN, MAX_MESSAGE_CHARS
 
 
 def rec(variant: str = "base", case_id: str = "c1", trial: int = 0, **extra: Any) -> str:
@@ -101,7 +103,7 @@ def test_duplicate_within_a_file_names_both_locations(tmp_path: Path) -> None:
     file = write(tmp_path / "a.jsonl", rec(), "", rec())
     (issue,) = issues_of(file)
     assert issue.line == 3
-    assert f"first seen at {file}:1" in issue.message
+    assert issue.message.startswith(f"duplicate of {file}:1 ")
 
 
 @pytest.mark.unit
@@ -110,7 +112,7 @@ def test_duplicate_across_files_names_both_locations(tmp_path: Path) -> None:
     second = write(tmp_path / "b.jsonl", rec())
     (issue,) = issues_of(tmp_path)
     assert (issue.path, issue.line) == (second, 1)
-    assert f"first seen at {first}:2" in issue.message
+    assert issue.message.startswith(f"duplicate of {first}:2 ")
 
 
 @pytest.mark.unit
@@ -128,12 +130,87 @@ def test_all_issues_across_files_are_reported(tmp_path: Path) -> None:
 
 
 @pytest.mark.unit
-def test_invalid_utf8_is_a_file_level_issue(tmp_path: Path) -> None:
+def test_invalid_utf8_is_a_line_level_issue_and_loading_continues(tmp_path: Path) -> None:
     file = tmp_path / "a.jsonl"
-    file.write_bytes(b"\xff\xfe\n")
+    file.write_bytes(rec().encode() + b"\n" + b'{"x": "\xff"}\n' + b"{bad\n")
+    first, second = issues_of(file)
+    assert (first.line, second.line) == (2, 3)
+    assert "UTF-8" in first.message
+    assert "invalid JSON" in second.message
+
+
+@pytest.mark.unit
+def test_message_is_truncated_with_suffix(tmp_path: Path) -> None:
+    file = write(tmp_path / "a.jsonl", rec(metrics={"K" * 10_000: 1}))
     (issue,) = issues_of(file)
-    assert issue.line is None
-    assert "UTF-8" in issue.message
+    assert issue.message.endswith("more characters)")
+    match = re.search(r"… \((\d+) more characters\)$", issue.message)
+    assert match is not None
+    dropped = int(match.group(1))
+    assert len(issue.message) == MAX_MESSAGE_CHARS + len(f"… ({dropped} more characters)")
+    assert dropped > 0
+
+
+@pytest.mark.unit
+def test_duplicate_message_is_truncated(tmp_path: Path) -> None:
+    long = "v" * 10_000
+    file = write(tmp_path / "a.jsonl", rec(variant=long), rec(variant=long))
+    (issue,) = issues_of(file)
+    assert issue.line == 2
+    # The first location survives truncation because it comes first.
+    assert issue.message.startswith(f"duplicate of {file}:1 (variant=")
+    assert issue.message.endswith("more characters)")
+
+
+@pytest.mark.unit
+def test_short_message_is_unchanged(tmp_path: Path) -> None:
+    file = write(tmp_path / "a.jsonl", "[1]")
+    (issue,) = issues_of(file)
+    assert issue.message == "expected a JSON object"
+
+
+@pytest.mark.unit
+def test_exception_text_lists_at_most_max_issues(tmp_path: Path) -> None:
+    file = write(tmp_path / "a.jsonl", *["[1]"] * 150)
+    with pytest.raises(ResultsValidationError) as info:
+        load_results(file)
+    error = info.value
+    assert len(error.issues) == 150
+    lines = str(error).split("\n")
+    assert len(lines) == MAX_ISSUES_SHOWN + 1
+    assert lines[:MAX_ISSUES_SHOWN] == [str(i) for i in error.issues[:MAX_ISSUES_SHOWN]]
+    assert lines[-1] == "… and 50 more issues"
+
+
+@pytest.mark.unit
+def test_exception_text_has_no_extra_line_at_exactly_max_issues(tmp_path: Path) -> None:
+    file = write(tmp_path / "a.jsonl", *["[1]"] * MAX_ISSUES_SHOWN)
+    with pytest.raises(ResultsValidationError) as info:
+        load_results(file)
+    lines = str(info.value).split("\n")
+    assert len(lines) == MAX_ISSUES_SHOWN
+    assert all("more issues" not in line for line in lines)
+
+
+@pytest.mark.unit
+def test_file_is_not_read_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    file = write(tmp_path / "a.jsonl", rec(case_id="x"), rec(case_id="y"), rec(case_id="z"))
+
+    def forbidden(self: Path, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("whole-file read")
+
+    monkeypatch.setattr(Path, "read_bytes", forbidden)
+    monkeypatch.setattr(Path, "read_text", forbidden)
+    assert len(load_results(file)) == 3
+
+
+@pytest.mark.unit
+def test_byte_order_mark_only_stripped_at_file_start(tmp_path: Path) -> None:
+    file = tmp_path / "a.jsonl"
+    file.write_bytes(b"\xef\xbb\xbf" + rec().encode() + b"\n\xef\xbb\xbf" + rec().encode() + b"\n")
+    (issue,) = issues_of(file)
+    assert issue.line == 2
+    assert "invalid JSON" in issue.message
 
 
 @pytest.mark.unit
@@ -214,3 +291,44 @@ def test_hidden_files_in_a_directory_are_skipped(tmp_path: Path) -> None:
     write(tmp_path / "a.jsonl", rec())
     (tmp_path / "._a.jsonl").write_bytes(b"\x00\x05\x16\x07")
     assert len(load_results(tmp_path)) == 1
+
+
+@pytest.mark.unit
+def test_json_error_column_is_right_on_a_line_that_is_not_the_last(tmp_path: Path) -> None:
+    # The line ends in "\n" (another line follows); the column must still be 8, not 1.
+    file = write(tmp_path / "a.jsonl", '{"a": 1', rec())
+    (issue,) = issues_of(file)
+    assert issue.line == 1
+    assert issue.message == "invalid JSON: Expecting ',' delimiter (column 8)"
+
+
+@pytest.mark.unit
+def test_utf16_file_is_one_file_level_issue(tmp_path: Path) -> None:
+    file = tmp_path / "a.jsonl"
+    file.write_bytes((rec() + "\n" + rec(case_id="c2") + "\n").encode("utf-16"))
+    (issue,) = issues_of(file)
+    assert (issue.line, issue.message) == (None, "file is UTF-16 encoded; results must be UTF-8")
+
+
+@pytest.mark.unit
+def test_unreadable_file_is_a_file_level_issue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = write(tmp_path / "a.jsonl", rec())
+
+    def denied(self: Path, *args: Any, **kwargs: Any) -> Any:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "open", denied)
+    (issue,) = issues_of(file)
+    assert (issue.line, issue.message) == (None, "cannot read file: denied")
+
+
+@pytest.mark.unit
+def test_newline_in_a_message_cannot_fake_extra_issue_lines(tmp_path: Path) -> None:
+    file = write(tmp_path / "a.jsonl", rec(metrics={"a\n/x/evil.jsonl:1: fake": 1}))
+    with pytest.raises(ResultsValidationError) as info:
+        load_results(file)
+    (issue,) = info.value.issues
+    assert "\n" not in issue.message
+    assert len(str(info.value).split("\n")) == 1
