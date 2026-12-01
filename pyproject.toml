@@ -42,8 +42,78 @@ select = ["E", "F", "I", "B", "UP"]
 strict = true
 files = ["src", "tests", "examples/ticket_triage/src"]
 
+[tool.importlinter]
+root_packages = ["evalgate", "ticket_triage"]
+
+[[tool.importlinter.contracts]]
+name = "stats imports no other evalgate package"
+type = "forbidden"
+source_modules = ["evalgate.stats"]
+forbidden_modules = [
+    "evalgate.contract",
+    "evalgate.aggregate",
+    "evalgate.gate",
+    "evalgate.mutate",
+    "evalgate.judge",
+    "evalgate.report",
+    "evalgate.pytest_plugin",
+    "evalgate.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "contract imports no other evalgate package"
+type = "forbidden"
+source_modules = ["evalgate.contract"]
+forbidden_modules = [
+    "evalgate.aggregate",
+    "evalgate.stats",
+    "evalgate.gate",
+    "evalgate.mutate",
+    "evalgate.judge",
+    "evalgate.report",
+    "evalgate.pytest_plugin",
+    "evalgate.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "nothing imports the cli"
+type = "forbidden"
+source_modules = [
+    "evalgate.contract",
+    "evalgate.aggregate",
+    "evalgate.stats",
+    "evalgate.gate",
+    "evalgate.mutate",
+    "evalgate.judge",
+    "evalgate.report",
+    "evalgate.pytest_plugin",
+]
+forbidden_modules = ["evalgate.cli"]
+
+[[tool.importlinter.contracts]]
+name = "nothing imports the pytest plugin"
+type = "forbidden"
+source_modules = [
+    "evalgate.contract",
+    "evalgate.aggregate",
+    "evalgate.stats",
+    "evalgate.gate",
+    "evalgate.mutate",
+    "evalgate.judge",
+    "evalgate.report",
+    "evalgate.cli",
+]
+forbidden_modules = ["evalgate.pytest_plugin"]
+
+[[tool.importlinter.contracts]]
+name = "evalgate never imports the examples"
+type = "forbidden"
+source_modules = ["evalgate"]
+forbidden_modules = ["ticket_triage"]
+
 [dependency-groups]
 dev = [
+    "import-linter>=2.17",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",

@@ -18,7 +18,8 @@ test:
 	uv run --all-packages pytest
 
 arch:
-	@echo "arch: not implemented"
+	uv run --all-packages lint-imports
+	uv run --all-packages pytest tests/architecture
 
 sim:
 	@echo "sim: not implemented"
