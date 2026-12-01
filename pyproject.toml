@@ -1,0 +1,50 @@
+[project]
+name = "evalgate"
+version = "0.1.0"
+description = "Statistical CI gate for LLM evals: paired comparisons, flaky-case detection, mutation testing and judge calibration."
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Laurentiu POP" }]
+requires-python = ">=3.12"
+dependencies = [
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+evalgate = "evalgate.cli:app"
+
+[project.entry-points.pytest11]
+evalgate = "evalgate.pytest_plugin"
+
+[build-system]
+requires = ["uv_build>=0.9.25,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.uv.workspace]
+members = ["examples/ticket_triage"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "unit: fast tests with no network or external services",
+    "slow: tests that take noticeably longer than unit tests",
+    "live: tests that call the local model (excluded by default)",
+]
+addopts = ["--strict-markers", "-m", "not live"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", "examples/ticket_triage/src"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
