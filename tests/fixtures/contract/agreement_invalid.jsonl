@@ -1,0 +1,49 @@
+{"run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "_expect": "schema"}
+{"schema": "evalgate.results/v1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "_expect": "run_id"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "_expect": "suite"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "_expect": "variant"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "trial": 0, "metrics": {"passed": true}, "_expect": "case_id"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "metrics": {"passed": true}, "_expect": "trial"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "_expect": "metrics"}
+{"schema": "evalgate.results/v2", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "_expect": "schema"}
+{"schema": 1, "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "_expect": "schema"}
+{"schema": "evalgate.results/v1", "run_id": "", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "_expect": "run_id"}
+{"schema": "evalgate.results/v1", "run_id": 5, "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "_expect": "run_id"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "_expect": "suite"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": null, "case_id": "c", "trial": 0, "metrics": {"passed": true}, "_expect": "variant"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "", "trial": 0, "metrics": {"passed": true}, "_expect": "case_id"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": 12, "trial": 0, "metrics": {"passed": true}, "_expect": "case_id"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "git_sha": 5, "_expect": "git_sha"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "git_sha": null, "_expect": "git_sha"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": -1, "metrics": {"passed": true}, "_expect": "trial"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": true, "metrics": {"passed": true}, "_expect": "trial"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": "3", "metrics": {"passed": true}, "_expect": "trial"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 1.5, "metrics": {"passed": true}, "_expect": "trial"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": null, "metrics": {"passed": true}, "_expect": "trial"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {}, "_expect": "metrics"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": [], "_expect": "metrics"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": null, "_expect": "metrics"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"Passed": true}, "_expect": "metrics"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"1abc": true}, "_expect": "metrics"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"has-dash": true}, "_expect": "metrics"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"": true}, "_expect": "metrics"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"a": "3"}, "_expect": "metrics.a"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"a": "true"}, "_expect": "metrics.a"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"a": {"x": 1}}, "_expect": "metrics.a"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"a": [1]}, "_expect": "metrics.a"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "tags": {"k": 1}, "_expect": "tags"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "tags": ["a"], "_expect": "tags"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "tags": null, "_expect": "tags"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "artifacts": [1], "_expect": "artifacts"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "artifacts": null, "_expect": "artifacts"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": "2026-03-04", "_expect": "started_at"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": "2026-03-04T05:06:07", "_expect": "started_at"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": "not a date", "_expect": "started_at"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": "", "_expect": "started_at"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": 1772600000, "_expect": "started_at"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": "1772600000", "_expect": "started_at"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": "2026-03-04 05:06:07Z", "_expect": "started_at"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": "2026-03-04T05:06:07+0200", "_expect": "started_at"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": "2026-02-30T05:06:07Z", "_expect": "started_at"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": null, "_expect": "started_at"}
+{"schema": "evalgate.results/v1", "run_id": "r1", "suite": "s", "variant": "v", "case_id": "c", "trial": 0, "metrics": {"passed": true}, "started_at": true, "_expect": "started_at"}
