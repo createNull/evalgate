@@ -7,7 +7,9 @@ license-files = ["LICENSE"]
 authors = [{ name = "Laurentiu POP" }]
 requires-python = ">=3.12"
 dependencies = [
+    "numpy>=2.5.5",
     "pydantic>=2.14.4",
+    "scipy>=1.18.1",
     "typer>=0.29.3",
 ]
 
@@ -82,10 +84,12 @@ forbidden_modules = ["ticket_triage"]
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.170.27",
     "import-linter>=2.17",
     "jsonschema[format-nongpl]>=4.26.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "scipy-stubs>=1.18.1.1",
     "types-jsonschema>=4.26.0.20261006",
 ]
