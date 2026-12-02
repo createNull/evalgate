@@ -66,7 +66,7 @@ Each statistical metric gives the gate a small chance of a false alarm. With fiv
 
 ## Single runs
 
-The report renderer summarizes a single run without a baseline: per-metric totals and pass rates, and the flaky cases. The `evalgate report` command (T4.3) will expose it. The statistics package also has a Wilson interval for a single pass rate, and an exact McNemar test that cross-checks single-trial comparisons. The reports don't show either yet.
+The report renderer summarizes a single run without a baseline: per-metric totals and pass rates, and the flaky cases. `evalgate report --results PATH` prints it, and writes it to a file with `--out`. The statistics package also has a Wilson interval for a single pass rate, and an exact McNemar test that cross-checks single-trial comparisons. The reports don't show either yet.
 
 ## How much data it takes
 
