@@ -39,6 +39,7 @@ class SimConfig:
     delta: float = 0.0
     fraction: float = 1.0
     latency_factor: float = 1.0
+    latency_trial_sigma: float = LATENCY_TRIAL_SIGMA
 
     def __post_init__(self) -> None:
         if self.cases < 1:
@@ -57,6 +58,10 @@ class SimConfig:
             raise ValueError(f"fraction must be in [0, 1], got {self.fraction}")
         if not (math.isfinite(self.latency_factor) and self.latency_factor > 0):
             raise ValueError(f"latency_factor must be finite and > 0, got {self.latency_factor}")
+        if not (math.isfinite(self.latency_trial_sigma) and self.latency_trial_sigma > 0):
+            raise ValueError(
+                f"latency_trial_sigma must be finite and > 0, got {self.latency_trial_sigma}"
+            )
 
 
 @dataclass(frozen=True)
@@ -90,10 +95,11 @@ def _draw_trials(
     p: FloatArray,
     trials: int,
     latency_factor: float,
+    latency_trial_sigma: float,
 ) -> VariantTrials:
     shape = (p.shape[0], trials)
     uniforms = rng.random(shape)
-    latency_noise = rng.lognormal(0.0, LATENCY_TRIAL_SIGMA, shape)
+    latency_noise = rng.lognormal(0.0, latency_trial_sigma, shape)
     cost_noise = rng.lognormal(0.0, COST_TRIAL_SIGMA, shape)
     with np.errstate(over="ignore"):  # a huge latency_factor overflows; checked just below
         latency_ms = base_latency[:, None] * latency_noise * latency_factor
@@ -122,7 +128,13 @@ def simulate(config: SimConfig) -> SimResult:
     p_candidate = np.where(degraded, np.maximum(p - config.delta, 0.0), p)
 
     baseline = _draw_trials(
-        np.random.default_rng(base_ss), base_latency, base_cost, p, config.trials, 1.0
+        np.random.default_rng(base_ss),
+        base_latency,
+        base_cost,
+        p,
+        config.trials,
+        1.0,
+        config.latency_trial_sigma,
     )
     candidate = _draw_trials(
         np.random.default_rng(cand_ss),
@@ -131,5 +143,6 @@ def simulate(config: SimConfig) -> SimResult:
         p_candidate,
         config.trials,
         config.latency_factor,
+        config.latency_trial_sigma,
     )
     return SimResult(config, p, p_candidate, degraded, baseline, candidate)

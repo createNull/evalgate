@@ -4,7 +4,7 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
-from simulated.core import SimConfig, simulate
+from simulated.core import LATENCY_TRIAL_SIGMA, SimConfig, simulate
 from simulated.records import write_results
 
 
@@ -18,6 +18,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--delta", type=float, default=0.0)
     parser.add_argument("--fraction", type=float, default=1.0)
     parser.add_argument("--latency-factor", type=float, default=1.0)
+    parser.add_argument("--latency-trial-sigma", type=float, default=LATENCY_TRIAL_SIGMA)
     parser.add_argument("--out-dir", type=Path, default=Path("examples/simulated/out"))
     return parser
 
@@ -35,6 +36,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             delta=args.delta,
             fraction=args.fraction,
             latency_factor=args.latency_factor,
+            latency_trial_sigma=args.latency_trial_sigma,
         )
         result = simulate(config)
         baseline, candidate = write_results(result, args.out_dir)

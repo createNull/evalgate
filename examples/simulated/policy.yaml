@@ -1,0 +1,12 @@
+schema: evalgate.policy/v1
+alpha: 0.05
+bootstrap_resamples: 10000
+seed: 1234
+min_trials: 1
+min_cases: 20
+on_inconclusive: warn
+primary_metric: correct
+metrics:
+  correct:    {kind: proportion, direction: higher, min_effect: 0.05}
+  latency_ms: {kind: continuous, direction: lower, max_regression_pct: 25}
+  cost_usd:   {kind: continuous, direction: lower, max_regression_pct: 25}
