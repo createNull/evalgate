@@ -1,0 +1,138 @@
+name: action-selftest
+
+on:
+  pull_request:
+    paths:
+      - action.yml
+      - .github/workflows/action-selftest.yml
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# One run per PR at a time, so two runs can't both create a comment.
+concurrency:
+  group: action-selftest-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    name: action selftest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          enable-cache: true
+
+      - name: Generate simulated results (no difference)
+        run: make sim DELTA=0 OUT="$RUNNER_TEMP/same"
+
+      - name: Generate simulated results (30 percent drop)
+        run: make sim DELTA=0.30 OUT="$RUNNER_TEMP/worse"
+
+      - name: Remove the virtual environment so the action installs from scratch
+        run: rm -rf .venv
+
+      - name: Delete evalgate comments left by earlier runs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Without this a stale FAIL comment would satisfy the checks below even if every
+          # write of this run failed. Each run now has to create one comment and update it.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select((.body // "") | startswith("<!-- evalgate-gate -->")) | .id' |
+            while read -r id; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id"
+            done
+
+      - name: Gate with a missing baseline (expects error, exit 2)
+        id: error
+        continue-on-error: true
+        uses: ./
+        with:
+          baseline: ${{ runner.temp }}/does-not-exist.jsonl
+          candidate: ${{ runner.temp }}/same/candidate.jsonl
+          policy: examples/simulated/policy.yaml
+
+      - name: Gate with identical results (expects INCONCLUSIVE, exit 0)
+        id: same
+        uses: ./
+        with:
+          baseline: ${{ runner.temp }}/same/baseline.jsonl
+          candidate: ${{ runner.temp }}/same/candidate.jsonl
+          policy: examples/simulated/policy.yaml
+
+      - name: Gate with a 30 percent drop (expects FAIL, exit 1)
+        id: worse
+        continue-on-error: true
+        uses: ./
+        with:
+          baseline: ${{ runner.temp }}/worse/baseline.jsonl
+          candidate: ${{ runner.temp }}/worse/candidate.jsonl
+          policy: examples/simulated/policy.yaml
+
+      - name: Assert the action outputs and the PR comment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ERR_OUTCOME: ${{ steps.error.outcome }}
+          ERR_EXIT: ${{ steps.error.outputs.exit-code }}
+          ERR_VERDICT: ${{ steps.error.outputs.verdict }}
+          SAME_OUTCOME: ${{ steps.same.outcome }}
+          SAME_EXIT: ${{ steps.same.outputs.exit-code }}
+          SAME_VERDICT: ${{ steps.same.outputs.verdict }}
+          SAME_BLOCKING: ${{ steps.same.outputs.blocking }}
+          WORSE_OUTCOME: ${{ steps.worse.outcome }}
+          WORSE_EXIT: ${{ steps.worse.outputs.exit-code }}
+          WORSE_VERDICT: ${{ steps.worse.outputs.verdict }}
+          WORSE_BLOCKING: ${{ steps.worse.outputs.blocking }}
+        run: |
+          failures=0
+          check() {
+            if [ "$2" != "$3" ]; then
+              echo "::error::$1: expected [$3], got [$2]"
+              failures=$((failures + 1))
+            fi
+          }
+
+          check "error step exit-code" "$ERR_EXIT" "2"
+          check "error step verdict" "$ERR_VERDICT" ""
+          check "error step outcome" "$ERR_OUTCOME" "failure"
+
+          check "same step exit-code" "$SAME_EXIT" "0"
+          check "same step verdict" "$SAME_VERDICT" "INCONCLUSIVE"
+          check "same step blocking" "$SAME_BLOCKING" "false"
+          check "same step outcome" "$SAME_OUTCOME" "success"
+
+          check "worse step exit-code" "$WORSE_EXIT" "1"
+          check "worse step verdict" "$WORSE_VERDICT" "FAIL"
+          check "worse step blocking" "$WORSE_BLOCKING" "true"
+          check "worse step outcome" "$WORSE_OUTCOME" "failure"
+
+          if [ "$failures" -ne 0 ]; then
+            echo "::error::$failures output check(s) failed"
+            exit 1
+          fi
+
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select((.body // "") | startswith("<!-- evalgate-gate -->")) | .id')
+          count=$(printf '%s\n' "$ids" | sed '/^$/d' | wc -l | tr -d ' ')
+          if [ "$count" != "1" ]; then
+            echo "::error::expected exactly one evalgate comment on PR #$PR_NUMBER, found $count"
+            exit 1
+          fi
+
+          body=$(gh api "repos/$GITHUB_REPOSITORY/issues/comments/$ids" --jq '.body')
+          if ! printf '%s' "$body" | grep -qF '# evalgate gate: FAIL'; then
+            echo "::error::the evalgate comment does not contain FAIL (the last run should have updated it)"
+            exit 1
+          fi
+          echo "All action output and comment checks passed."
