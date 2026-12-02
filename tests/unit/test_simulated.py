@@ -206,8 +206,23 @@ def test_cli_errors_exit_2_without_writing(
         {"fraction": 1.5},
         {"latency_factor": 0.0},
         {"latency_factor": math.inf},
+        {"latency_trial_sigma": 0.0},
+        {"latency_trial_sigma": -0.1},
+        {"latency_trial_sigma": math.inf},
+        {"latency_trial_sigma": math.nan},
     ],
 )
 def test_invalid_config_raises(kw: dict[str, float]) -> None:
     with pytest.raises(ValueError):
         _cfg(**kw)
+
+
+@pytest.mark.unit
+def test_latency_trial_sigma_changes_latency_but_not_outcomes() -> None:
+    a = simulate(_cfg(delta=0.1))
+    b = simulate(_cfg(delta=0.1, latency_trial_sigma=1.0))
+    assert np.array_equal(a.baseline.outcomes, b.baseline.outcomes)
+    assert np.array_equal(a.candidate.outcomes, b.candidate.outcomes)
+    assert np.array_equal(a.baseline.cost_usd, b.baseline.cost_usd)
+    assert not np.array_equal(a.baseline.latency_ms, b.baseline.latency_ms)
+    assert not np.array_equal(a.candidate.latency_ms, b.candidate.latency_ms)

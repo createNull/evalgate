@@ -31,8 +31,11 @@ sim: OUT = examples/simulated/out
 sim:
 	uv run --all-packages python -m simulated --cases "$(CASES)" --trials "$(TRIALS)" --delta "$(DELTA)" --seed "$(SEED)" --out-dir "$(OUT)"
 
+# Same scoping as `sim`. Override on the command line: make power REPS=50.
+power: REPS = 1000
+power: POWER_OUT = docs/power.md
 power:
-	@echo "power: not implemented"
+	uv run --all-packages python -m simulated.power --repetitions "$(REPS)" --out "$(POWER_OUT)"
 
 example-eval:
 	@echo "example-eval: not implemented"
