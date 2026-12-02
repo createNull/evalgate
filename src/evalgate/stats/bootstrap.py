@@ -82,7 +82,11 @@ def paired_bootstrap_ratio_of_means(
         raise ValueError("baseline and candidate values must be non-negative")
     if np.mean(b) == 0:
         raise ValueError("baseline mean must be greater than 0")
-    estimate = float(np.mean(c) / np.mean(b))
+    with np.errstate(over="ignore"):  # checked just below
+        estimate = float(np.mean(c) / np.mean(b))
+    if not np.isfinite(estimate):
+        # E.g. a baseline mean of 1e-300 against 1e10: the ratio overflows to inf.
+        raise ValueError("ratio of means is not finite")
     if np.all(b == b[0]) and np.all(c == c[0]):
         return Interval(estimate=estimate, low=estimate, high=estimate)
     with np.errstate(invalid="ignore"):  # a zero-mean resample yields inf; checked below
