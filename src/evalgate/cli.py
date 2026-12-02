@@ -9,7 +9,7 @@ import typer
 from evalgate.aggregate import AggregationError, VariantSummary, aggregate_results
 from evalgate.contract import ResultsValidationError, load_results
 from evalgate.gate import GateInputError, Policy, PolicyError, evaluate_gate, load_policy
-from evalgate.report import render_gate_json, render_gate_markdown
+from evalgate.report import render_gate_json, render_gate_markdown, render_markdown
 
 app = typer.Typer()
 
@@ -83,3 +83,28 @@ def gate(
         _echo(traceback.format_exc(), err=True)
         raise _error(f"internal error: {type(exc).__name__}: {exc}") from exc
     raise typer.Exit(code=1 if result.blocking else 0)
+
+
+@app.command()
+def report(
+    results_path: Annotated[
+        Path,
+        typer.Option("--results", help="Results file or directory; every variant is reported."),
+    ],
+    out: Annotated[
+        Path | None, typer.Option("--out", help="Write the Markdown report to this file.")
+    ] = None,
+) -> None:
+    """Summarise one run: per-metric aggregates and per-case stability.
+    Exit 0 on success, 2 on error.
+    """
+    try:
+        md = render_markdown(aggregate_results(load_results(results_path)))
+        if out is not None:
+            out.write_text(md, encoding="utf-8")
+        _echo(md)
+    except (ResultsValidationError, AggregationError, OSError) as exc:
+        raise _error(str(exc)) from exc
+    except Exception as exc:
+        _echo(traceback.format_exc(), err=True)
+        raise _error(f"internal error: {type(exc).__name__}: {exc}") from exc
