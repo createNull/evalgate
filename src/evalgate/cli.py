@@ -1,5 +1,7 @@
 """Command-line entry point for evalgate."""
 
+import os
+import sys
 import traceback
 from pathlib import Path
 from typing import Annotated
@@ -22,7 +24,18 @@ def main() -> None:
 def _echo(text: str, *, err: bool = False) -> None:
     # Write UTF-8 bytes: a non-UTF-8 stream (e.g. cp1252 on Windows CI) would otherwise
     # raise UnicodeEncodeError on non-ASCII ids, and an uncaught error exits 1 ("blocking").
-    typer.echo(text.encode("utf-8"), nl=False, err=err)
+    try:
+        typer.echo(text.encode("utf-8"), nl=False, err=err)
+    except BrokenPipeError:
+        # The reader closed the pipe (`| head`, `2>&1 | true`). That is not an evalgate error,
+        # so return and let the command exit with its own code. Raised, it became exit 2 via
+        # the command's `except OSError`, or exit 1 via Typer when `_error` was writing it.
+        # The unwritten bytes stay buffered and Python flushes them again at shutdown, which
+        # would fail and exit 120, so point the stream at devnull, as the Python docs' note
+        # on SIGPIPE recommends.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, (sys.stderr if err else sys.stdout).fileno())
+        os.close(devnull)
 
 
 def _error(message: str) -> typer.Exit:
