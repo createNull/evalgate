@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from typer.testing import CliRunner, Result
@@ -202,3 +203,47 @@ def test_same_inputs_give_byte_identical_outputs_across_hash_seeds(tmp_path: Pat
         assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
         outs.append(out.read_bytes())
     assert outs[0] == outs[1]
+
+
+def run_with_closed_pipe(
+    argv: list[str], *, closed: Literal["stdout", "stderr"]
+) -> subprocess.CompletedProcess[bytes]:
+    """Run the CLI in a child whose stdout or stderr is a pipe with no reader.
+
+    The read end is closed before the child starts, so every write to that stream fails
+    with EPIPE: deterministic, unlike `| head`, which depends on timing.
+    """
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    streams = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, closed: write_end}
+    code = f"from evalgate.cli import app; app({argv!r})"
+    try:
+        return subprocess.run(
+            [sys.executable, "-c", code],
+            stdout=streams["stdout"],
+            stderr=streams["stderr"],
+            check=False,
+        )
+    finally:
+        os.close(write_end)
+
+
+def test_closed_stdout_exits_0_and_writes_the_full_out_file(tmp_path: Path) -> None:
+    # A reader that stops early (`| head`) is not an error.
+    results = write_results(tmp_path / "run.jsonl", make_records("cand", ALL_TRUE))
+    out = tmp_path / "report.md"
+    argv = ["report", "--results", str(results), "--out", str(out)]
+    proc = run_with_closed_pipe(argv, closed="stdout")
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    assert b"Exception ignored" not in proc.stderr
+    assert proc.stderr == b""
+    expected = render_markdown(aggregate_results(load_results(results)))
+    assert out.read_text(encoding="utf-8") == expected
+
+
+def test_error_with_closed_stderr_exits_2(tmp_path: Path) -> None:
+    # `2>&1 | true`: failing to print the error message must not change exit 2.
+    argv = ["report", "--results", str(tmp_path / "missing.jsonl")]
+    proc = run_with_closed_pipe(argv, closed="stderr")
+    assert proc.returncode == 2
+    assert proc.stdout == b""

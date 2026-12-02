@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Literal
 
 import pytest
 import yaml
@@ -277,3 +278,47 @@ def test_same_inputs_give_byte_identical_outputs(tmp_path: Path) -> None:
         assert result.exit_code == 0, result.output
         outs.append((result.stdout, md.read_text(encoding="utf-8"), js.read_text(encoding="utf-8")))
     assert outs[0] == outs[1]
+
+
+def run_with_closed_pipe(
+    argv: list[str], *, closed: Literal["stdout", "stderr"]
+) -> subprocess.CompletedProcess[bytes]:
+    """Run the CLI in a child whose stdout or stderr is a pipe with no reader.
+
+    The read end is closed before the child starts, so every write to that stream fails
+    with EPIPE: deterministic, unlike `| head`, which depends on timing.
+    """
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    streams = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, closed: write_end}
+    code = f"from evalgate.cli import app; app({argv!r})"
+    try:
+        return subprocess.run(
+            [sys.executable, "-c", code],
+            stdout=streams["stdout"],
+            stderr=streams["stderr"],
+            check=False,
+        )
+    finally:
+        os.close(write_end)
+
+
+@pytest.mark.parametrize(("candidate_acc", "exit_code"), [(HALF_FAILING, 1), (ALL_TRUE, 0)])
+def test_closed_stdout_keeps_the_verdict_exit_code(
+    tmp_path: Path, candidate_acc: list[bool], exit_code: int
+) -> None:
+    # A reader that stops early (`| head`) is not an error: the verdict decides the exit code.
+    baseline, candidate, policy = setup_files(tmp_path, candidate_acc=candidate_acc)
+    proc = run_with_closed_pipe(gate_args(baseline, candidate, policy), closed="stdout")
+    assert proc.returncode == exit_code, proc.stderr.decode("utf-8", "replace")
+    assert b"Exception ignored" not in proc.stderr
+    assert proc.stderr == b""
+
+
+def test_error_with_closed_stderr_exits_2_never_1(tmp_path: Path) -> None:
+    # `2>&1 | true`: failing to print the error message must not turn exit 2 into "blocking".
+    baseline, candidate, _ = setup_files(tmp_path, candidate_acc=ALL_TRUE)
+    argv = gate_args(baseline, candidate, tmp_path / "missing.yaml")
+    proc = run_with_closed_pipe(argv, closed="stderr")
+    assert proc.returncode == 2
+    assert proc.stdout == b""
