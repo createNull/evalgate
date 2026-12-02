@@ -1,5 +1,6 @@
-"""Verdict engine tests. Each branch uses data whose outcome does not depend on the seed."""
+"""Verdict engine tests. The gate is deterministic: each branch uses hand-checkable data."""
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -14,7 +15,7 @@ from evalgate.gate import (
     Policy,
     evaluate_gate,
 )
-from evalgate.stats import paired_bootstrap_ratio_of_means, paired_t_interval
+from evalgate.stats import paired_log_ratio_t_interval, paired_t_interval
 
 pytestmark = pytest.mark.unit
 
@@ -29,8 +30,6 @@ def policy(metrics: Mapping[str, Mapping[str, Any]], **over: Any) -> Policy:
     doc: dict[str, Any] = {
         "schema": "evalgate.policy/v1",
         "alpha": 0.05,
-        "bootstrap_resamples": 2000,
-        "seed": 7,
         "min_trials": 1,
         # Rule tests use small hand-checkable data; the default of 20 has its own test.
         "min_cases": 2,
@@ -199,7 +198,7 @@ def test_continuous_pass_identical() -> None:
 
 
 def test_continuous_fail_when_latency_doubles() -> None:
-    # Candidate is exactly twice the baseline in every case: ratio 2.0, interval [2, 2].
+    # Candidate is exactly twice the baseline in every case: geometric mean ratio 2.0, zero width.
     base = {"lat": {c: [100.0 + i] for i, c in enumerate(ids(8))}}
     cand = {"lat": {c: [200.0 + 2 * i] for i, c in enumerate(ids(8))}}
     m = only(run(policy({"lat": LAT_LOWER}), base, cand), "lat")
@@ -209,17 +208,24 @@ def test_continuous_fail_when_latency_doubles() -> None:
 
 
 def test_continuous_inconclusive() -> None:
-    # Baseline 100 everywhere; candidate 100 in nine cases and 200 in one: ratio 1.1.
-    # The interval is 90%, so each tail is 5%. A resample has no 200 with probability 0.35,
-    # so low = 1.0 (not above 1: not FAIL); three or more 200s occur with probability
-    # 0.07 > 5%, so the upper bound is >= 1.3 >= 1.25 (not PASS).
+    """Baseline 100 in all 10 cases; candidate 100 in nine and 300 in one (ratio 3).
+
+    Log ratios: nine 0 and one ln 3, so mean = ln3 / 10 and sd = ln3 / sqrt(10)
+    (variance = ln3^2 * (1/10)(9/10) * 10/9 = ln3^2 / 10), se = sd / sqrt(10) = ln3 / 10.
+    Interval confidence is 90% (k = 1), t quantile for 9 df at 0.95 is 1.833113 (standard t
+    table). So low = exp(ln3/10 * (1 - 1.833113)) = 0.9125 and
+    high = exp(ln3/10 * (1 + 1.833113)) = 1.3651, estimate 3^0.1 = 1.1161. Low is not above 1
+    (not FAIL) and high is above 1.25 (not PASS).
+    """
     base = {"lat": same(10, 100.0)}
-    cand = {"lat": {c: [200.0 if i == 0 else 100.0] for i, c in enumerate(ids(10))}}
+    cand = {"lat": {c: [300.0 if i == 0 else 100.0] for i, c in enumerate(ids(10))}}
     m = only(run(policy({"lat": LAT_LOWER}), base, cand), "lat")
+    k = math.log(3) / 10
     assert m.verdict == "INCONCLUSIVE"
-    assert m.estimate == pytest.approx(1.1)
-    assert m.low == pytest.approx(1.0)
-    assert m.high is not None and m.high >= 1.25
+    assert m.estimate == pytest.approx(3**0.1)
+    assert m.low == pytest.approx(math.exp(k * (1 - 1.833113)), abs=1e-5)
+    assert m.high == pytest.approx(math.exp(k * (1 + 1.833113)), abs=1e-5)
+    assert "geometric mean ratio" in m.reason
 
 
 def test_continuous_non_inferiority_both_directions() -> None:
@@ -245,30 +251,31 @@ def test_continuous_higher_mirror() -> None:
     base = {"tps": same(6, 100.0)}
     fail = only(run(policy({"tps": LAT_HIGHER}), base, {"tps": same(6, 50.0)}), "tps")
     assert (fail.verdict, fail.threshold) == ("FAIL", 0.75)
-    # Nine cases unchanged, one drops to 0: ratio 0.9. P(no zero drawn) ~ 0.35 so high = 1.0
-    # (not FAIL); three or more zeros (prob ~0.07 > 5%) give ratio 0.7 <= 0.75, so low <= 0.75
-    # (not PASS).
-    cand = {"tps": {c: [0.0 if i == 0 else 100.0] for i, c in enumerate(ids(10))}}
-    inc = only(run(policy({"tps": LAT_HIGHER}), {"tps": same(10, 100.0)}, cand), "tps")
+    # Nine cases at 300, one drops to 100 (ratio 1/3): mirror image of the INCONCLUSIVE test
+    # above, so estimate 3^-0.1 = 0.896, low = exp(-ln3/10 * (1 + 1.833113)) = 0.7325 (not above
+    # 0.75: not PASS) and high = exp(-ln3/10 * (1 - 1.833113)) = 1.0959 (not below 1: not FAIL).
+    cand = {"tps": {c: [100.0 if i == 0 else 300.0] for i, c in enumerate(ids(10))}}
+    inc = only(run(policy({"tps": LAT_HIGHER}), {"tps": same(10, 300.0)}, cand), "tps")
     assert inc.verdict == "INCONCLUSIVE"
+    assert inc.low == pytest.approx(0.7325, abs=1e-4)
+    assert inc.high == pytest.approx(1.0959, abs=1e-4)
     # An improvement passes.
     ok = only(run(policy({"tps": LAT_HIGHER}), base, {"tps": same(6, 150.0)}), "tps")
     assert ok.verdict == "PASS"
 
 
-def test_continuous_zero_baseline_mean_is_inconclusive() -> None:
+def test_continuous_zero_values_are_inconclusive_and_counted() -> None:
+    # Every baseline value is 0: four cases have a 0.
     m = only(run(policy({"lat": LAT_LOWER}), {"lat": same(4, 0.0)}, {"lat": same(4, 5.0)}), "lat")
     assert m.verdict == "INCONCLUSIVE"
-    assert "baseline mean is 0" in m.reason
-
-
-def test_continuous_resample_with_zero_baseline_is_inconclusive() -> None:
-    # One nonzero baseline in ten cases: a resample misses it with probability 0.35.
-    base = {"lat": {c: [100.0 if i == 0 else 0.0] for i, c in enumerate(ids(10))}}
-    cand = {"lat": same(10, 100.0)}
-    m = only(run(policy({"lat": LAT_LOWER}), base, cand), "lat")
-    assert m.verdict == "INCONCLUSIVE"
-    assert "resample" in m.reason
+    assert m.reason == "4 case(s) have a value of 0; log ratio undefined"
+    # One zero in the candidate only.
+    cand = {"lat": {c: [0.0 if i == 0 else 100.0] for i, c in enumerate(ids(10))}}
+    m = only(run(policy({"lat": LAT_LOWER}), {"lat": same(10, 100.0)}, cand), "lat")
+    assert (m.verdict, m.reason) == (
+        "INCONCLUSIVE",
+        "1 case(s) have a value of 0; log ratio undefined",
+    )
 
 
 # ---------------------------------------------------------------- hard
@@ -437,7 +444,7 @@ def test_result_metadata_and_sorting() -> None:
         "base",
         "cand",
     )
-    assert (result.primary_metric, result.seed, result.bootstrap_resamples) == ("zeta", 7, 2000)
+    assert result.primary_metric == "zeta"
     assert result.alpha == 0.05
 
 
@@ -514,22 +521,46 @@ def test_intervals_use_the_bonferroni_level_for_both_kinds() -> None:
     base_c: Spec = {"lat": {c: [v] for c, v in zip(ids(8), base_l, strict=True)}}
     cand_c: Spec = {"lat": {c: [v] for c, v in zip(ids(8), cand_l, strict=True)}}
     lat = only(run(policy({"lat": LAT_LOWER}), base_c, cand_c), "lat")
-    kw = {"n_resamples": 2000, "seed": 7}
-    want_r = paired_bootstrap_ratio_of_means(base_l, cand_l, confidence=0.90, **kw)
+    want_r = paired_log_ratio_t_interval(base_l, cand_l, confidence=0.90)
     assert (lat.estimate, lat.low, lat.high) == (want_r.estimate, want_r.low, want_r.high)
-    assert lat.low != paired_bootstrap_ratio_of_means(base_l, cand_l, confidence=0.95, **kw).low
+    assert lat.low != paired_log_ratio_t_interval(base_l, cand_l, confidence=0.95).low
 
 
 def test_continuous_large_estimate_without_low_above_one_is_not_fail() -> None:
-    # Ten cases at 1.0 in both runs, except one candidate case at 10.0: ratio 19/10 = 1.9, well
-    # above 1.25. But a resample that never draws that case (probability 0.9**10, about 0.35,
-    # far above the 5% tail) has ratio 1.0, so the lower bound is 1.0 and FAIL (low > 1) can't
-    # hold; the upper bound is above 1.25, so PASS can't either -> INCONCLUSIVE.
+    """Ten cases at 1.0 in both runs, except one candidate case at 10.0 (ratio 10).
+
+    Log ratios: nine 0 and one ln10, so mean = se = ln10 / 10 (as in the ratio-3 test), and
+    the 90% interval (t = 1.833113, 9 df) is exp(ln10/10 * (1 -/+ ... )): low =
+    exp(ln10/10 * (1 - 1.833113)) = 0.8255, high = exp(ln10/10 * (1 + 1.833113)) = 1.9201,
+    estimate 10^0.1 = 1.2589, above the 1.25 threshold. But low <= 1 so it is not a FAIL,
+    and high > 1.25 so not a PASS: INCONCLUSIVE.
+    """
     base: Spec = {"lat": same(10, 1.0)}
     cand: Spec = {"lat": {c: [10.0 if i == 0 else 1.0] for i, c in enumerate(ids(10))}}
     m = only(run(policy({"lat": LAT_LOWER}), base, cand), "lat")
-    assert m.estimate == pytest.approx(1.9)
-    assert m.low == pytest.approx(1.0)
+    k = math.log(10) / 10
+    assert m.estimate == pytest.approx(10**0.1)
+    assert m.low == pytest.approx(math.exp(k * (1 - 1.833113)), abs=1e-5)
+    assert m.high == pytest.approx(math.exp(k * (1 + 1.833113)), abs=1e-5)
+    assert m.verdict == "INCONCLUSIVE"
+
+
+def test_continuous_higher_low_estimate_without_high_below_one_is_not_fail() -> None:
+    """Mirror of the test above for direction "higher": ten cases at 1.0 in both runs, except
+    one candidate case at 0.05 (ratio 1/20).
+
+    Log ratios: nine 0 and one -ln20, so mean = -ln20 / 10 and se = ln20 / 10. The 90% interval
+    (t = 1.833113, 9 df) has low = exp(-ln20/10 * (1 + 1.833113)) = 0.4280 and high =
+    exp(-ln20/10 * (1 - 1.833113)) = 1.2835; estimate 20^-0.1 = 0.7411, below the 0.75
+    threshold. But high >= 1 so it is not a FAIL, and low <= 0.75 so not a PASS: INCONCLUSIVE.
+    """
+    base: Spec = {"tps": same(10, 1.0)}
+    cand: Spec = {"tps": {c: [0.05 if i == 0 else 1.0] for i, c in enumerate(ids(10))}}
+    m = only(run(policy({"tps": LAT_HIGHER}), base, cand), "tps")
+    k = math.log(20) / 10
+    assert m.estimate == pytest.approx(20**-0.1)
+    assert m.low == pytest.approx(math.exp(-k * (1 + 1.833113)), abs=1e-5)
+    assert m.high == pytest.approx(math.exp(-k * (1 - 1.833113)), abs=1e-5)
     assert m.verdict == "INCONCLUSIVE"
 
 
@@ -559,4 +590,7 @@ def test_overflowing_latency_ratio_is_inconclusive() -> None:
     m = only(
         run(policy({"lat": LAT_LOWER}), {"lat": same(3, 1e-300)}, {"lat": same(3, 1e10)}), "lat"
     )
-    assert (m.verdict, m.reason) == ("INCONCLUSIVE", "ratio of means is not finite")
+    assert (m.verdict, m.reason) == (
+        "INCONCLUSIVE",
+        "geometric mean ratio is outside the floating-point range",
+    )

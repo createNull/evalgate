@@ -7,6 +7,7 @@ from hypothesis import strategies as st
 from evalgate.stats import (
     mcnemar_exact,
     paired_bootstrap_mean_diff,
+    paired_log_ratio_t_interval,
     paired_t_interval,
     wilson_interval,
 )
@@ -138,3 +139,19 @@ def test_mcnemar_p_in_unit_interval_and_symmetric(pairs: list[tuple[bool, bool]]
     assert 0.0 <= a.p_value <= 1.0
     assert a.p_value == pytest.approx(b.p_value)
     assert (a.baseline_only, a.candidate_only) == (b.candidate_only, b.baseline_only)
+
+
+positive_pairs_st = st.lists(
+    st.tuples(st.floats(0.01, 1000.0), st.floats(0.01, 1000.0)), min_size=2, max_size=40
+)
+
+
+@pytest.mark.unit
+@PROFILE
+@given(pairs=positive_pairs_st, conf=conf_st)
+def test_log_ratio_interval_is_positive_and_ordered(
+    pairs: list[tuple[float, float]], conf: float
+) -> None:
+    r = paired_log_ratio_t_interval([p[0] for p in pairs], [p[1] for p in pairs], confidence=conf)
+    assert 0 < r.low <= r.estimate * (1 + 1e-9)
+    assert r.estimate <= r.high * (1 + 1e-9)

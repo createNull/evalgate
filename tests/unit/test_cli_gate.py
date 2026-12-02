@@ -50,8 +50,6 @@ def write_policy(path: Path, *, on_inconclusive: str = "warn", min_cases: int = 
     data = {
         "schema": "evalgate.policy/v1",
         "alpha": 0.05,
-        "bootstrap_resamples": 200,
-        "seed": 1,
         "min_trials": 1,
         "min_cases": min_cases,
         "on_inconclusive": on_inconclusive,
@@ -211,16 +209,6 @@ def test_report_and_json_files_match_renderers(tmp_path: Path) -> None:
     assert result.stdout == render_gate_markdown(expected)
 
 
-def test_seed_option_overrides_policy_seed_in_json(tmp_path: Path) -> None:
-    baseline, candidate, policy = setup_files(tmp_path, candidate_acc=ALL_TRUE)
-    json_out = tmp_path / "out.json"
-    result = runner.invoke(
-        app, gate_args(baseline, candidate, policy, "--json", str(json_out), "--seed", "99")
-    )
-    assert result.exit_code == 0, result.output
-    assert '"seed": 99' in json_out.read_text(encoding="utf-8")
-
-
 def test_unexpected_error_exits_2_never_1(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Exit 1 means "the gate blocks this change"; a crash must not look like that.
     baseline, candidate, policy = setup_files(tmp_path, candidate_acc=ALL_TRUE)
@@ -262,8 +250,8 @@ def test_non_ascii_ids_on_a_cp1252_stdout(tmp_path: Path) -> None:
     assert "测试" in proc.stdout.decode("utf-8")
 
 
-def test_seed_changes_only_the_bootstrap_and_repeats_exactly(tmp_path: Path) -> None:
-    # Varying latency so the ratio bootstrap really runs (constant values take a shortcut).
+def test_same_inputs_give_byte_identical_outputs(tmp_path: Path) -> None:
+    # Varying latency so the log-ratio interval has real spread.
     def lat_records(variant: str, scale: float) -> list[ResultRecord]:
         return [
             ResultRecord(
@@ -281,13 +269,11 @@ def test_seed_changes_only_the_bootstrap_and_repeats_exactly(tmp_path: Path) -> 
     baseline = write_results(tmp_path / "b.jsonl", lat_records("base", 1.0))
     candidate = write_results(tmp_path / "c.jsonl", lat_records("cand", 1.1))
     policy = write_policy(tmp_path / "p.yaml")
-    outs: list[str] = []
-    for seed in ("5", "5", "6"):
-        out = tmp_path / f"out-{len(outs)}.json"
-        args = gate_args(baseline, candidate, policy, "--json", str(out), "--seed", seed)
+    outs: list[tuple[str, str, str]] = []
+    for i in range(2):
+        md, js = tmp_path / f"out-{i}.md", tmp_path / f"out-{i}.json"
+        args = gate_args(baseline, candidate, policy, "--report", str(md), "--json", str(js))
         result = runner.invoke(app, args)
         assert result.exit_code == 0, result.output
-        outs.append(out.read_text(encoding="utf-8"))
+        outs.append((result.stdout, md.read_text(encoding="utf-8"), js.read_text(encoding="utf-8")))
     assert outs[0] == outs[1]
-    assert outs[0] != outs[2]
-    assert '"seed": 5' in outs[0] and '"seed": 6' in outs[2]

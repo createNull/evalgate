@@ -25,8 +25,6 @@ def base_doc() -> dict[str, Any]:
     return {
         "schema": "evalgate.policy/v1",
         "alpha": 0.05,
-        "bootstrap_resamples": 1000,
-        "seed": 1,
         "min_trials": 1,
         "on_inconclusive": "warn",
         "primary_metric": "acc",
@@ -52,7 +50,7 @@ def error_for(tmp_path: Path, doc: object) -> str:
 def test_fixture_loads_and_matches_appendix_d() -> None:
     policy = load_policy(FIXTURE)
     assert policy.schema_version == "evalgate.policy/v1"
-    assert (policy.alpha, policy.bootstrap_resamples, policy.seed) == (0.05, 10000, 1234)
+    assert policy.alpha == 0.05
     assert (policy.min_trials, policy.on_inconclusive) == (3, "warn")
     assert policy.min_cases == 20
     assert policy.primary_metric == "category_correct"
@@ -179,7 +177,7 @@ def test_duplicate_keys_are_rejected(tmp_path: Path) -> None:
     # Plain safe_load keeps the last duplicate, which could silently turn a hard gate into info.
     path = tmp_path / "policy.yaml"
     path.write_text(
-        "schema: evalgate.policy/v1\nalpha: 0.05\nbootstrap_resamples: 1000\nseed: 1\n"
+        "schema: evalgate.policy/v1\nalpha: 0.05\n"
         "min_trials: 1\non_inconclusive: warn\nprimary_metric: acc\nmetrics:\n"
         "  acc: {kind: proportion, direction: higher, min_effect: 0.05}\n"
         "  inj: {kind: hard, fail_if: true}\n"
@@ -194,7 +192,7 @@ def test_yaml_merge_keys_still_work(tmp_path: Path) -> None:
     path = tmp_path / "policy.yaml"
     # acc2 merges acc's rule and overrides min_effect; that override is not a duplicate key.
     path.write_text(
-        "schema: evalgate.policy/v1\nalpha: 0.05\nbootstrap_resamples: 1000\nseed: 1\n"
+        "schema: evalgate.policy/v1\nalpha: 0.05\n"
         "min_trials: 1\non_inconclusive: warn\nprimary_metric: acc\nmetrics:\n"
         "  acc: &prop {kind: proportion, direction: higher, min_effect: 0.05}\n"
         "  acc2: {<<: *prop, min_effect: 0.1}\n",
@@ -208,7 +206,7 @@ def test_yaml_merge_keys_still_work(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("seed", True), ("seed", 1234.0), ("min_trials", "3"), ("bootstrap_resamples", 100_001)],
+    [("min_trials", True), ("min_trials", 3.0), ("min_trials", "3"), ("min_trials", 0)],
 )
 def test_integer_fields_are_strict_and_bounded(tmp_path: Path, field: str, value: object) -> None:
     doc = base_doc()
@@ -247,9 +245,17 @@ def test_non_finite_numbers_are_rejected(tmp_path: Path, field: str, value: str)
     alpha = value if field == "alpha" else "0.05"
     path = tmp_path / "policy.yaml"
     path.write_text(
-        f"schema: evalgate.policy/v1\nalpha: {alpha}\nbootstrap_resamples: 1000\nseed: 1\n"
+        f"schema: evalgate.policy/v1\nalpha: {alpha}\n"
         f"min_trials: 1\non_inconclusive: warn\nprimary_metric: m\nmetrics:\n  m: {rule}\n",
         encoding="utf-8",
     )
     with pytest.raises(PolicyError, match=field):
         load_policy(path)
+
+
+@pytest.mark.parametrize("key", ["bootstrap_resamples", "seed"])
+def test_removed_bootstrap_keys_are_rejected_by_name(tmp_path: Path, key: str) -> None:
+    # The gate no longer uses randomness (ADR-0001 §2); an old policy must fail loudly.
+    doc = base_doc()
+    doc[key] = 1000
+    assert key in error_for(tmp_path, doc)

@@ -2,9 +2,9 @@
 
 Per metric the cases are paired (same case in both runs, at least one value each). Negative
 always means worse. Proportion metrics use a paired t-interval of the difference of pass
-rates; continuous metrics use a bootstrap interval of the ratio of means; hard metrics count
-violations. Alpha is split across the statistical metrics (Bonferroni), and PASS means
-non-inferiority was shown (ADR-0001).
+rates; continuous metrics use a paired t-interval on per-case log ratios (the geometric
+mean ratio); hard metrics count violations. Alpha is split across the statistical metrics
+(Bonferroni), and PASS means non-inferiority was shown (ADR-0001).
 """
 
 from typing import Literal
@@ -20,11 +20,7 @@ from evalgate.gate.policy import (
     Policy,
     ProportionMetric,
 )
-from evalgate.stats import (
-    Interval,
-    paired_bootstrap_ratio_of_means,
-    paired_t_interval,
-)
+from evalgate.stats import Interval, paired_log_ratio_t_interval, paired_t_interval
 
 Verdict = Literal["PASS", "FAIL", "INCONCLUSIVE"]
 MetricKindName = Literal["proportion", "continuous", "hard", "info"]
@@ -79,8 +75,6 @@ class GateResult(_Frozen):
     # interval as a whole is two-sided at interval_confidence = 1 - 2*alpha/k.
     bound_confidence: float | None
     interval_confidence: float | None
-    bootstrap_resamples: int
-    seed: int
     suite: str
     baseline_variant: str
     candidate_variant: str
@@ -309,19 +303,17 @@ def _continuous(
         return make("INCONCLUSIVE", _unmatched_reason(pairing))
     if too_few := _too_few_cases(pairing, policy.min_cases):
         return make("INCONCLUSIVE", too_few)
-    if sum(pairing.baseline) == 0:
-        return make("INCONCLUSIVE", "baseline mean is 0 over paired cases; ratio undefined")
+    pairs = zip(pairing.baseline, pairing.candidate, strict=True)
+    n_zero = sum(1 for b, c in pairs if b == 0 or c == 0)
+    if n_zero:
+        return make("INCONCLUSIVE", f"{n_zero} case(s) have a value of 0; log ratio undefined")
     try:
-        iv = paired_bootstrap_ratio_of_means(
-            pairing.baseline,
-            pairing.candidate,
-            confidence=interval_confidence,
-            n_resamples=policy.bootstrap_resamples,
-            seed=policy.seed,
+        iv = paired_log_ratio_t_interval(
+            pairing.baseline, pairing.candidate, confidence=interval_confidence
         )
     except ValueError as exc:
         return make("INCONCLUSIVE", str(exc))
-    summary = f"ratio {iv.estimate:.4f}, interval [{iv.low:.4f}, {iv.high:.4f}]"
+    summary = f"geometric mean ratio {iv.estimate:.4f}, interval [{iv.low:.4f}, {iv.high:.4f}]"
     if rule.direction == "lower":
         fail = _above(iv.low, 1) and _above(iv.estimate, threshold)
         passed = _below(iv.high, threshold)
@@ -431,8 +423,6 @@ def evaluate_gate(
         n_statistical_metrics=k,
         bound_confidence=1 - policy.alpha / k if k else None,
         interval_confidence=interval_confidence,
-        bootstrap_resamples=policy.bootstrap_resamples,
-        seed=policy.seed,
         suite=baseline.suite,
         baseline_variant=baseline.variant,
         candidate_variant=candidate.variant,
