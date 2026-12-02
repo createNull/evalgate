@@ -88,6 +88,9 @@ class Policy(_Frozen):
     bootstrap_resamples: Annotated[StrictInt, Field(ge=1, le=100_000)]
     seed: Annotated[StrictInt, Field(ge=0)]
     min_trials: Annotated[StrictInt, Field(ge=1)]
+    # Below this many paired cases a proportion or continuous metric stays INCONCLUSIVE:
+    # the intervals' error guarantees need enough cases (ADR-0001 §5).
+    min_cases: Annotated[StrictInt, Field(ge=2)] = 20
     on_inconclusive: Literal["warn", "fail"]
     primary_metric: str
     metrics: Annotated[dict[str, MetricPolicy], Field(min_length=1)]

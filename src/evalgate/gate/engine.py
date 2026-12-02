@@ -1,8 +1,10 @@
 """The verdict engine: compare a candidate run to a baseline under a policy.
 
 Per metric the cases are paired (same case in both runs, at least one value each). Negative
-always means worse. Proportion metrics use a bootstrap interval of the paired difference of
-pass rates; continuous metrics use the ratio of means; hard metrics count violations.
+always means worse. Proportion metrics use a paired t-interval of the difference of pass
+rates; continuous metrics use a bootstrap interval of the ratio of means; hard metrics count
+violations. Alpha is split across the statistical metrics (Bonferroni), and PASS means
+non-inferiority was shown (ADR-0001).
 """
 
 from typing import Literal
@@ -20,8 +22,8 @@ from evalgate.gate.policy import (
 )
 from evalgate.stats import (
     Interval,
-    paired_bootstrap_mean_diff,
     paired_bootstrap_ratio_of_means,
+    paired_t_interval,
 )
 
 Verdict = Literal["PASS", "FAIL", "INCONCLUSIVE"]
@@ -38,14 +40,6 @@ def _below(a: float, b: float) -> bool:
 
 def _above(a: float, b: float) -> bool:
     return a > b + _EPS
-
-
-def _at_or_below(a: float, b: float) -> bool:
-    return a <= b + _EPS
-
-
-def _at_or_above(a: float, b: float) -> bool:
-    return a >= b - _EPS
 
 
 class GateInputError(ValueError):
@@ -80,7 +74,11 @@ class GateResult(_Frozen):
     blocking: bool
     on_inconclusive: Literal["warn", "fail"]
     alpha: float
-    confidence: float
+    n_statistical_metrics: int
+    # Each interval bound is a one-sided bound at bound_confidence = 1 - alpha/k; the
+    # interval as a whole is two-sided at interval_confidence = 1 - 2*alpha/k.
+    bound_confidence: float | None
+    interval_confidence: float | None
     bootstrap_resamples: int
     seed: int
     suite: str
@@ -238,8 +236,18 @@ def _unmatched_reason(pairing: _Pairing) -> str:
     return f"{pairing.n_unmatched} case(s) have values in only one run"
 
 
+def _too_few_cases(pairing: _Pairing, min_cases: int) -> str | None:
+    """Reason to stay INCONCLUSIVE when there are too few paired cases (ADR-0001 §5)."""
+    n = len(pairing.case_ids)
+    return f"fewer than {min_cases} paired cases ({n})" if n < min_cases else None
+
+
 def _proportion(
-    name: str, rule: ProportionMetric, pairing: _Pairing, policy: Policy
+    name: str,
+    rule: ProportionMetric,
+    pairing: _Pairing,
+    policy: Policy,
+    interval_confidence: float,
 ) -> MetricVerdict:
     m = rule.min_effect
 
@@ -257,30 +265,30 @@ def _proportion(
 
     if pairing.n_unmatched:
         return make("INCONCLUSIVE", _unmatched_reason(pairing))
-    if len(pairing.case_ids) < 2:
-        return make("INCONCLUSIVE", "fewer than 2 paired cases")
+    if too_few := _too_few_cases(pairing, policy.min_cases):
+        return make("INCONCLUSIVE", too_few)
     first, second = (
         (pairing.baseline, pairing.candidate)
         if rule.direction == "higher"
         else (pairing.candidate, pairing.baseline)
     )
-    iv = paired_bootstrap_mean_diff(
-        first,
-        second,
-        confidence=1 - policy.alpha,
-        n_resamples=policy.bootstrap_resamples,
-        seed=policy.seed,
-    )
+    iv = paired_t_interval(first, second, confidence=interval_confidence)
     summary = f"delta {iv.estimate:+.4f}, interval [{iv.low:+.4f}, {iv.high:+.4f}]"
     if _below(iv.high, 0) and _below(iv.estimate, -m):
         return make("FAIL", f"{summary}: worse than -{m} and excludes 0", iv)
-    if _at_or_below(iv.low, -m) and _at_or_above(iv.high, 0):
-        return make("INCONCLUSIVE", f"{summary}: contains 0 and -{m}", iv)
-    return make("PASS", f"{summary}: no regression beyond -{m} shown", iv)
+    if _above(iv.low, -m):
+        return make("PASS", f"{summary}: lower bound above -{m}", iv)
+    return make(
+        "INCONCLUSIVE", f"{summary}: neither a regression beyond -{m} nor non-inferiority shown", iv
+    )
 
 
 def _continuous(
-    name: str, rule: ContinuousMetric, pairing: _Pairing, policy: Policy
+    name: str,
+    rule: ContinuousMetric,
+    pairing: _Pairing,
+    policy: Policy,
+    interval_confidence: float,
 ) -> MetricVerdict:
     t = rule.max_regression_pct / 100
     threshold = 1 + t if rule.direction == "lower" else 1 - t
@@ -299,15 +307,15 @@ def _continuous(
 
     if pairing.n_unmatched:
         return make("INCONCLUSIVE", _unmatched_reason(pairing))
-    if len(pairing.case_ids) < 2:
-        return make("INCONCLUSIVE", "fewer than 2 paired cases")
+    if too_few := _too_few_cases(pairing, policy.min_cases):
+        return make("INCONCLUSIVE", too_few)
     if sum(pairing.baseline) == 0:
         return make("INCONCLUSIVE", "baseline mean is 0 over paired cases; ratio undefined")
     try:
         iv = paired_bootstrap_ratio_of_means(
             pairing.baseline,
             pairing.candidate,
-            confidence=1 - policy.alpha,
+            confidence=interval_confidence,
             n_resamples=policy.bootstrap_resamples,
             seed=policy.seed,
         )
@@ -316,15 +324,20 @@ def _continuous(
     summary = f"ratio {iv.estimate:.4f}, interval [{iv.low:.4f}, {iv.high:.4f}]"
     if rule.direction == "lower":
         fail = _above(iv.low, 1) and _above(iv.estimate, threshold)
-        inconclusive = _at_or_below(iv.low, 1) and _at_or_above(iv.high, threshold)
+        passed = _below(iv.high, threshold)
     else:
         fail = _below(iv.high, 1) and _below(iv.estimate, threshold)
-        inconclusive = _at_or_below(iv.low, threshold) and _at_or_above(iv.high, 1)
+        passed = _above(iv.low, threshold)
     if fail:
         return make("FAIL", f"{summary}: beyond {threshold:.4f} and excludes 1", iv)
-    if inconclusive:
-        return make("INCONCLUSIVE", f"{summary}: contains 1 and {threshold:.4f}", iv)
-    return make("PASS", f"{summary}: no regression beyond {threshold:.4f} shown", iv)
+    if passed:
+        bound = "upper" if rule.direction == "lower" else "lower"
+        return make("PASS", f"{summary}: {bound} bound within {threshold:.4f}", iv)
+    return make(
+        "INCONCLUSIVE",
+        f"{summary}: neither a regression beyond {threshold:.4f} nor non-inferiority shown",
+        iv,
+    )
 
 
 def _hard(
@@ -362,18 +375,25 @@ def _hard(
     return make("PASS", f"0 violations in {n_values} trials")
 
 
+def _required(interval_confidence: float | None) -> float:
+    if interval_confidence is None:  # unreachable: k >= 1 whenever a statistical metric exists
+        raise AssertionError("statistical metric without an interval confidence")
+    return interval_confidence
+
+
 def _evaluate_metric(
     name: str,
     rule: ProportionMetric | ContinuousMetric | HardMetric | InfoMetric,
     policy: Policy,
     baseline: VariantSummary,
     candidate: VariantSummary,
+    interval_confidence: float | None,
 ) -> MetricVerdict:
     pairing = _pair(baseline, candidate, name)
     if isinstance(rule, ProportionMetric):
-        return _proportion(name, rule, pairing, policy)
+        return _proportion(name, rule, pairing, policy, _required(interval_confidence))
     if isinstance(rule, ContinuousMetric):
-        return _continuous(name, rule, pairing, policy)
+        return _continuous(name, rule, pairing, policy, _required(interval_confidence))
     if isinstance(rule, HardMetric):
         return _hard(name, rule, candidate, pairing)
     return _verdict(name, "info", None, None, "info only", pairing)
@@ -392,8 +412,13 @@ def evaluate_gate(
 ) -> GateResult:
     """Per-metric and overall verdicts; GateInputError if the runs cannot be compared."""
     _check_inputs(policy, baseline, candidate)
+    k = sum(1 for r in policy.metrics.values() if r.kind in ("proportion", "continuous"))
+    # Bonferroni: each bound is one-sided at 1 - alpha/k, i.e. two-sided at 1 - 2*alpha/k.
+    interval_confidence = 1 - 2 * policy.alpha / k if k else None
     results = [
-        _evaluate_metric(name, policy.metrics[name], policy, baseline, candidate)
+        _evaluate_metric(
+            name, policy.metrics[name], policy, baseline, candidate, interval_confidence
+        )
         for name in sorted(policy.metrics)
     ]
     verdict = _overall([r.verdict for r in results])
@@ -403,7 +428,9 @@ def evaluate_gate(
         blocking=blocking,
         on_inconclusive=policy.on_inconclusive,
         alpha=policy.alpha,
-        confidence=1 - policy.alpha,
+        n_statistical_metrics=k,
+        bound_confidence=1 - policy.alpha / k if k else None,
+        interval_confidence=interval_confidence,
         bootstrap_resamples=policy.bootstrap_resamples,
         seed=policy.seed,
         suite=baseline.suite,

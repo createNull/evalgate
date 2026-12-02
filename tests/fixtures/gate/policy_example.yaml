@@ -3,6 +3,7 @@ alpha: 0.05
 bootstrap_resamples: 10000
 seed: 1234
 min_trials: 3
+min_cases: 20
 on_inconclusive: warn            # warn | fail
 primary_metric: category_correct
 metrics:
