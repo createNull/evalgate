@@ -44,7 +44,7 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "examples/ticket_triage/src", "examples/simulated/src"]
+files = ["src", "tests", "examples/ticket_triage/src", "examples/simulated/src", "examples/pytest_demo"]
 
 [tool.importlinter]
 root_packages = ["evalgate", "ticket_triage", "simulated"]

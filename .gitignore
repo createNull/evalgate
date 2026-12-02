@@ -20,3 +20,6 @@ __pycache__/
 
 # Simulated target output
 examples/simulated/out/
+
+# pytest demo output
+examples/pytest_demo/out/
