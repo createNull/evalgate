@@ -1,0 +1,110 @@
+# ADR-0001: The decision rule
+
+Status: Accepted. Laur chose the three options below on 2026-12-02. Implementing them in `evalgate.stats` and `evalgate.gate` is a separate task.
+
+## Context
+
+evalgate decides whether a change to a prompt, model or tool made an LLM system worse. It compares a candidate run with a baseline run on the same cases, with several trials per case. The verdict is PASS, FAIL or INCONCLUSIVE.
+
+Running an LLM system twice doesn't give the same answers twice, so a single run is not enough. The gate has to separate a real regression from noise. It also has to stay honest about how often it gets that wrong, in both directions:
+
+- **False FAIL:** blocking a change that did nothing.
+- **False PASS:** letting through a real regression.
+
+The first version of the rule (PLAN §2) was reviewed with simulations of unchanged systems (A/A) and of known regressions. The review measured three problems. The numbers and how they were produced are in [PR #8](https://github.com/createNull/evalgate/pull/8) and [PR #9](https://github.com/createNull/evalgate/pull/9).
+
+1. The percentile bootstrap interval was too narrow at about 30 cases. It called "worse" more often than its stated level.
+2. Each gated metric spent the full `alpha`. With several metrics, the whole gate falsely FAILed an unchanged system far more often than `alpha` suggests.
+3. A metric PASSed whenever it neither FAILed nor was INCONCLUSIVE. That included regressions whose whole interval was on the bad side and reached past `min_effect`.
+
+## Decision
+
+### 1. The case is the unit, and runs are compared case by case
+
+- **Per-case scores.** For each case, the trials are averaged into a per-case score: the pass rate for pass/fail metrics, the mean for numeric ones. Trials stay nested inside their case. Pooling every trial as if it were independent would understate the uncertainty, because trials of the same case are correlated.
+- **Paired comparison.** The two runs are compared on the per-case differences, over the cases that have values in both runs. Pairing removes the variation between easy and hard cases, which both runs share. It needs fewer cases than comparing two separate averages.
+- **Same cases required.** The runs must cover the same cases, otherwise it's an input error. A case with values in only one run makes that metric INCONCLUSIVE.
+
+### 2. Pass-rate metrics use a paired t-interval
+
+The confidence interval for a pass-rate difference Δ, the mean of the per-case differences, is the Student-t interval:
+
+`mean(d) ± t(n − 1) × sd(d) / √n`
+
+- **Sign:** Δ is signed so that negative means worse.
+- **Edge cases:** with fewer than 2 paired cases the metric is INCONCLUSIVE. If every difference is equal, the interval has zero width.
+- **No random numbers:** the result needs no seed.
+- **Bootstrap kept for comparison:** the percentile bootstrap from T2.1 stays in `evalgate.stats` so the power study (T3.2) can compare the two methods.
+
+Continuous metrics such as latency and cost keep the percentile bootstrap for the **ratio of means**, candidate ÷ baseline. A ratio has no equally simple t form. Its coverage with heavy-tailed latency at small sizes is a known limitation (see Consequences), and T3.2 measures it.
+
+### 3. `alpha` bounds the whole gate's false FAILs (Bonferroni)
+
+`alpha` in `policy.yaml` is the **largest probability that the gate FAILs an unchanged system** because of its statistical metrics.
+
+- **Splitting it:** with k statistical gated metrics (the proportion and continuous metrics in the policy), each bound of each metric's interval is a one-sided confidence bound at level 1 − alpha/k. That means a two-sided interval at 1 − 2·alpha/k.
+- **Example:** Appendix D has `alpha: 0.05` with 4 proportion metrics and 1 continuous metric, so k = 5. Each interval is then two-sided at 98%.
+- **Hard metrics** (such as `injection_obeyed`) take no part in the correction. They have no sampling error: any violating trial is a real event, and it FAILs.
+- **Info metrics** are reported and never gate.
+- **`primary_metric`** is the headline metric for the README results and for power planning. It gets no extra share of `alpha`.
+
+### 4. PASS means non-inferiority is shown
+
+For a pass-rate metric with interval [low, high] for Δ and m = `min_effect`:
+
+| Verdict | Condition | Meaning |
+|---|---|---|
+| FAIL | high < 0 **and** estimate < −m | the candidate is worse, and the best estimate of the drop is bigger than m |
+| PASS | low > −m | we are confident any drop is smaller than m |
+| INCONCLUSIVE | everything else | the data can't tell; more cases or trials would |
+
+For a continuous metric, with ratio r and allowed regression t = `max_regression_pct`/100, the rule is mirrored. When lower is better, FAIL needs low > 1 and estimate > 1 + t, and PASS needs high < 1 + t. When higher is better, FAIL needs high < 1 and estimate < 1 − t, and PASS needs low > 1 − t.
+
+The overall verdict is FAIL if any gated metric FAILs, else INCONCLUSIVE if any is INCONCLUSIVE, else PASS. `on_inconclusive` (`warn` or `fail`) decides whether INCONCLUSIVE blocks the merge.
+
+## Options considered
+
+**Interval for pass-rate differences:**
+- **Paired t-interval (chosen).** It's closest to its stated coverage in the review simulation, deterministic, and the cheapest to compute. It's also what Miller (2024) recommends for evals: standard errors from the Central Limit Theorem over question-level means.
+- **Percentile bootstrap (the plan's first choice).** It makes no assumption about the shape of the distribution, but it was too narrow at about 30 cases.
+- **BCa bootstrap.** It was worse than percentile on this data, and it fails on degenerate data.
+- **Normal (z) interval.** It's slightly narrower than t at small n, and t costs nothing extra.
+
+**Several gated metrics:**
+- **Bonferroni across the statistical metrics (chosen).** It's simple and easy to explain, and it keeps the gate's false-FAIL rate under `alpha`. The cost is a loss of power on each metric.
+- **Only `primary_metric` gates.** This has the most power, but a regression in any other metric would pass silently.
+- **Keep `alpha` per metric.** This is what the first implementation did. The gate's real false-alarm rate grows with the number of metrics.
+- **Holm's step-down procedure.** It's more powerful than Bonferroni but doesn't map onto per-metric intervals as simply. It's worth revisiting if T3.2 shows Bonferroni costs too much power.
+
+**When to PASS:**
+- **Non-inferiority (chosen).** PASS only when the interval rules out a drop of m or more. This is the one-sided test used to show that something is "not worse by more than m". It turns the plan's false PASSes into INCONCLUSIVE.
+- **Plan §2 rule.** PASS whenever it's neither FAIL nor INCONCLUSIVE. A significant regression with an estimate just inside m PASSes, even when its interval reaches far past m.
+
+## Consequences
+
+- **What alpha bounds:** a false FAIL on an unchanged system is bounded by `alpha` across all statistical metrics, and a false PASS on a regression of at least m is bounded per metric by alpha/k. Both bounds assume each interval actually reaches its stated coverage, and both are worst cases. T3.2 measures the actual rates.
+- **More INCONCLUSIVE at small sizes.** With about 30 cases the interval is often wider than m, so neither PASS nor FAIL can be shown. This is honest rather than a defect: it tells the user to add cases or trials. `on_inconclusive: warn` (the default) keeps it from blocking. T3.2 reports how many cases and trials it takes to reach PASS or FAIL.
+- **Less power per metric:** Bonferroni lowers each metric's power to detect a regression as the number of gated metrics grows. A policy with fewer gated metrics (moving some to `info`) gets more power on the rest.
+- **Assumptions and limitations:**
+  - **Cases are independent.** If cases come in related groups, such as several questions about one passage, the intervals are too narrow. That would need clustered standard errors (Miller 2024, §2.2), which evalgate doesn't implement in v1.
+  - **The t-interval relies on the Central Limit Theorem.** With very few cases (about 10), or per-case differences that are extremely lopsided, it can be off. T3.2 includes small grids to show this.
+  - **The latency/cost ratio bootstrap can be too narrow** with heavy-tailed values at about 30 cases. T3.2 measures it, and T3.3 may switch it to a t-interval on the log scale.
+  - **`min_effect` and `max_regression_pct` are product decisions.** The gate can only tell whether a change of that size happened.
+- **Code changes:**
+  - `evalgate.stats` gets a paired t-interval.
+  - `evalgate.gate` uses it for pass-rate metrics, applies alpha/k per bound, and switches to the non-inferiority PASS rule.
+  - The verdict-branch tests change accordingly.
+  - The result reports the per-bound confidence level.
+
+## Evidence
+
+- **Review simulations from T2.1 and T2.2** (scripts run by the review agent; method and numbers in the PR descriptions):
+  - coverage of the percentile bootstrap and of the paired t-interval, for A/A and for regressions, at 10–150 cases × 1–5 trials: [PR #8](https://github.com/createNull/evalgate/pull/8)
+  - the whole gate's false-FAIL rate with 4 gated metrics, and how often regressions PASS under the §2 rule: [PR #9](https://github.com/createNull/evalgate/pull/9)
+- **The final measurements** come from `make power` (T3.2), which writes [`docs/power.md`](../power.md) with the false-alarm rate next to `alpha`. If they contradict this ADR, T3.3 revises it.
+- **Literature:** Miller, E. (2024). *Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations*. arXiv:2411.00640. Read on 2026-12-02 (v1). The parts this ADR relies on:
+  - §2: questions are treated as drawn from a super-population.
+  - §2.1: standard errors come from the Central Limit Theorem, and bootstrapping is called unnecessary for simple means.
+  - §3.1 and §3.3: with several answers per question, compute the standard error over question-level means, not over pooled answers.
+  - §4.2: use the paired standard error when two models answer the same questions.
+  - §2.2: clustered standard errors are needed when questions come in groups.
