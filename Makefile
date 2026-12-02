@@ -21,8 +21,15 @@ arch:
 	uv run --all-packages lint-imports
 	uv run --all-packages pytest tests/architecture
 
+# Defaults scoped to `sim` only, so other targets (e.g. example-eval) don't inherit them.
+# Override on the command line: make sim CASES=150 DELTA=0. Environment variables don't.
+sim: CASES = 80
+sim: TRIALS = 3
+sim: DELTA = 0.10
+sim: SEED = 1234
+sim: OUT = examples/simulated/out
 sim:
-	@echo "sim: not implemented"
+	uv run --all-packages python -m simulated --cases "$(CASES)" --trials "$(TRIALS)" --delta "$(DELTA)" --seed "$(SEED)" --out-dir "$(OUT)"
 
 power:
 	@echo "power: not implemented"

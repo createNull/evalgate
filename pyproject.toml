@@ -25,7 +25,7 @@ requires = ["uv_build>=0.9.25,<0.10.0"]
 build-backend = "uv_build"
 
 [tool.uv.workspace]
-members = ["examples/ticket_triage"]
+members = ["examples/ticket_triage", "examples/simulated"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -44,10 +44,10 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "examples/ticket_triage/src"]
+files = ["src", "tests", "examples/ticket_triage/src", "examples/simulated/src"]
 
 [tool.importlinter]
-root_packages = ["evalgate", "ticket_triage"]
+root_packages = ["evalgate", "ticket_triage", "simulated"]
 
 # `evalgate.*` matches every direct sub-package or module, including ones added later.
 # Overlapping pairs (a package and itself) are skipped by import-linter.
@@ -81,7 +81,7 @@ as_packages = false
 name = "evalgate never imports the examples"
 type = "forbidden"
 source_modules = ["evalgate"]
-forbidden_modules = ["ticket_triage"]
+forbidden_modules = ["ticket_triage", "simulated"]
 
 [dependency-groups]
 dev = [

@@ -17,3 +17,6 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 /dist/
+
+# Simulated target output
+examples/simulated/out/
