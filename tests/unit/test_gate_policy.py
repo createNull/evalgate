@@ -54,6 +54,7 @@ def test_fixture_loads_and_matches_appendix_d() -> None:
     assert policy.schema_version == "evalgate.policy/v1"
     assert (policy.alpha, policy.bootstrap_resamples, policy.seed) == (0.05, 10000, 1234)
     assert (policy.min_trials, policy.on_inconclusive) == (3, "warn")
+    assert policy.min_cases == 20
     assert policy.primary_metric == "category_correct"
     assert policy.judge == JudgeSettings(min_kappa=None)
     assert list(policy.metrics) == [
@@ -222,3 +223,12 @@ def test_fail_if_must_be_a_real_boolean(tmp_path: Path, value: object) -> None:
     doc["metrics"]["inj"] = {"kind": "hard", "fail_if": value}
     with pytest.raises(PolicyError, match="fail_if"):
         load_policy(write(tmp_path, doc))
+
+
+def test_min_cases_defaults_to_20_and_is_validated(tmp_path: Path) -> None:
+    assert load_policy(write(tmp_path, base_doc())).min_cases == 20
+    for bad in (1, True, 20.0):
+        doc = base_doc()
+        doc["min_cases"] = bad
+        with pytest.raises(PolicyError, match="min_cases"):
+            load_policy(write(tmp_path, doc))

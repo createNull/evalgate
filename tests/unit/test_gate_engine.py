@@ -14,6 +14,7 @@ from evalgate.gate import (
     Policy,
     evaluate_gate,
 )
+from evalgate.stats import paired_bootstrap_ratio_of_means, paired_t_interval
 
 pytestmark = pytest.mark.unit
 
@@ -31,6 +32,8 @@ def policy(metrics: Mapping[str, Mapping[str, Any]], **over: Any) -> Policy:
         "bootstrap_resamples": 2000,
         "seed": 7,
         "min_trials": 1,
+        # Rule tests use small hand-checkable data; the default of 20 has its own test.
+        "min_cases": 2,
         "on_inconclusive": "warn",
         "primary_metric": next(iter(metrics)),
         "metrics": {k: dict(v) for k, v in metrics.items()},
@@ -103,7 +106,10 @@ def test_proportion_pass_identical_runs() -> None:
     assert (m.n_paired, m.n_dropped) == (10, 0)
     assert (m.baseline_value, m.candidate_value) == (0.5, 0.5)
     assert result.verdict == "PASS" and not result.blocking
-    assert result.confidence == pytest.approx(0.95)
+    # One statistical metric: each bound is one-sided at 1 - 0.05, so the interval is 90%.
+    assert result.n_statistical_metrics == 1
+    assert result.interval_confidence == pytest.approx(0.90)
+    assert "confidence" not in GateResult.model_fields
 
 
 def test_proportion_fail_when_half_the_cases_break() -> None:
@@ -119,20 +125,45 @@ def test_proportion_fail_when_half_the_cases_break() -> None:
 
 
 def test_proportion_inconclusive_when_one_of_ten_cases_breaks() -> None:
-    # Differences: nine 0s and one -1 -> delta -0.1. A resample misses the -1 with
-    # probability 0.9**10 ~ 0.35 > 2.5%, so high = 0 (contains 0); three or more -1s occur
-    # with probability ~0.07 > 2.5%, so low <= -0.3 <= -0.05.
+    # Differences: nine 0s and one -1 -> mean -0.1, sd = sqrt(0.1 * 0.9 * 10 / 9) = 0.3162,
+    # standard error 0.1, t(0.95, 9 df) = 1.833. Interval -0.1 +/- 0.1833 = [-0.283, 0.083]:
+    # contains 0 (so not FAIL) and reaches below -0.05 (so not PASS).
     cand = {"acc": {c: [i != 0] for i, c in enumerate(ids(10))}}
     m = only(run(policy({"acc": PROP}), {"acc": same(10, True)}, cand), "acc")
     assert m.verdict == "INCONCLUSIVE"
     assert m.estimate == pytest.approx(-0.1)
-    assert m.high == 0.0
-    assert m.low is not None and m.low <= -0.05
+    assert m.low == pytest.approx(-0.2833, abs=1e-3)
+    assert m.high == pytest.approx(0.0833, abs=1e-3)
+    assert "non-inferiority" in m.reason
+
+
+def test_proportion_significant_regression_inside_min_effect_is_inconclusive() -> None:
+    # The old rule PASSed this. 100 cases, 3 break: differences are three -1s and 97 0s, mean
+    # -0.03 (within min_effect 0.05, so not FAIL). sd = 0.1714, se = 0.01714, t(0.95, 99) =
+    # 1.660, interval [-0.0585, -0.0015]: entirely below 0, yet it reaches below -0.05, so a
+    # drop of 0.05 or more is not ruled out -> INCONCLUSIVE.
+    cand = {"acc": {c: [i >= 3] for i, c in enumerate(ids(100))}}
+    m = only(run(policy({"acc": PROP}), {"acc": same(100, True)}, cand), "acc")
+    assert m.verdict == "INCONCLUSIVE"
+    assert m.estimate == pytest.approx(-0.03)
+    assert m.high is not None and m.high < 0
+    assert m.low is not None and m.low < -0.05
+
+
+def test_proportion_confidently_smaller_than_min_effect_passes() -> None:
+    # 400 cases, 12 break: mean -0.03, sd = 0.1707, se = 0.00854, t(0.95, 399) = 1.649,
+    # interval [-0.0441, -0.0159]: excludes 0 but low > -0.05 -> non-inferiority shown.
+    cand = {"acc": {c: [i >= 12] for i, c in enumerate(ids(400))}}
+    m = only(run(policy({"acc": PROP}), {"acc": same(400, True)}, cand), "acc")
+    assert m.verdict == "PASS"
+    assert m.high is not None and m.high < 0
+    assert m.low is not None and m.low > -0.05
+    assert "lower bound above -0.05" in m.reason
 
 
 def test_proportion_significant_but_smaller_than_min_effect_passes() -> None:
     # Ten trials per case: baseline 10/10, candidate 9/10 in every case, so every difference
-    # is -0.1 and the interval is [-0.1, -0.1]: excludes 0, but -0.1 is not worse than -0.2.
+    # is -0.1 and the interval is [-0.1, -0.1]: excludes 0, but low -0.1 > -0.2.
     base = {"acc": {c: [True] * 10 for c in ids(10)}}
     cand = {"acc": {c: [True] * 9 + [False] for c in ids(10)}}
     pol = policy({"acc": {**PROP, "min_effect": 0.2}})
@@ -179,9 +210,9 @@ def test_continuous_fail_when_latency_doubles() -> None:
 
 def test_continuous_inconclusive() -> None:
     # Baseline 100 everywhere; candidate 100 in nine cases and 200 in one: ratio 1.1.
-    # A resample has no 200 with probability 0.35, so low = 1.0 (<= 1); four or more 200s
-    # occur with probability 0.013 < 2.5% while three or more occur with 0.07, so the upper
-    # bound is 1.3 >= 1.25.
+    # The interval is 90%, so each tail is 5%. A resample has no 200 with probability 0.35,
+    # so low = 1.0 (not above 1: not FAIL); three or more 200s occur with probability
+    # 0.07 > 5%, so the upper bound is >= 1.3 >= 1.25 (not PASS).
     base = {"lat": same(10, 100.0)}
     cand = {"lat": {c: [200.0 if i == 0 else 100.0] for i, c in enumerate(ids(10))}}
     m = only(run(policy({"lat": LAT_LOWER}), base, cand), "lat")
@@ -191,13 +222,32 @@ def test_continuous_inconclusive() -> None:
     assert m.high is not None and m.high >= 1.25
 
 
+def test_continuous_non_inferiority_both_directions() -> None:
+    # A constant scale factor gives a zero-width interval [r, r]: the verdict follows r alone.
+    base_lat = {"lat": {c: [100.0 * (1 + i)] for i, c in enumerate(ids(6))}}
+
+    def scaled(factor: float) -> Spec:
+        return {"lat": {c: [100.0 * (1 + i) * factor] for i, c in enumerate(ids(6))}}
+
+    # Lower is better, threshold 1.25: 1.1 is inside (PASS), 1.25 is a tie (neither FAIL nor
+    # PASS), 1.5 is beyond (FAIL), 0.8 is an improvement (PASS).
+    for factor, expected in [(1.1, "PASS"), (1.25, "INCONCLUSIVE"), (1.5, "FAIL"), (0.8, "PASS")]:
+        m = only(run(policy({"lat": LAT_LOWER}), base_lat, scaled(factor)), "lat")
+        assert m.verdict == expected, (factor, m.reason)
+    # Higher is better, threshold 0.75: mirrored.
+    for factor, expected in [(0.9, "PASS"), (0.75, "INCONCLUSIVE"), (0.5, "FAIL"), (1.3, "PASS")]:
+        m = only(run(policy({"lat": LAT_HIGHER}), base_lat, scaled(factor)), "lat")
+        assert m.verdict == expected, (factor, m.reason)
+
+
 def test_continuous_higher_mirror() -> None:
     # Throughput halves in every case: ratio 0.5 < 0.75 and below 1 -> FAIL.
     base = {"tps": same(6, 100.0)}
     fail = only(run(policy({"tps": LAT_HIGHER}), base, {"tps": same(6, 50.0)}), "tps")
     assert (fail.verdict, fail.threshold) == ("FAIL", 0.75)
-    # Nine cases unchanged, one drops to 0: ratio 0.9. P(no zero drawn) ~ 0.35 so high = 1.0;
-    # three or more zeros (prob ~0.07) give ratio 0.7 <= 0.75, so low <= 0.75.
+    # Nine cases unchanged, one drops to 0: ratio 0.9. P(no zero drawn) ~ 0.35 so high = 1.0
+    # (not FAIL); three or more zeros (prob ~0.07 > 5%) give ratio 0.7 <= 0.75, so low <= 0.75
+    # (not PASS).
     cand = {"tps": {c: [0.0 if i == 0 else 100.0] for i, c in enumerate(ids(10))}}
     inc = only(run(policy({"tps": LAT_HIGHER}), {"tps": same(10, 100.0)}, cand), "tps")
     assert inc.verdict == "INCONCLUSIVE"
@@ -276,7 +326,7 @@ def test_fewer_than_two_paired_cases_is_inconclusive() -> None:
     base: Spec = {"acc": {"a": [True], "b": [None]}}
     cand: Spec = {"acc": {"a": [False], "b": [None]}}
     m = only(run(policy({"acc": PROP}), base, cand), "acc")
-    assert (m.verdict, m.reason) == ("INCONCLUSIVE", "fewer than 2 paired cases")
+    assert (m.verdict, m.reason) == ("INCONCLUSIVE", "fewer than 2 paired cases (1)")
     assert (m.n_paired, m.n_dropped, m.n_unmatched) == (1, 1, 0)
     assert (m.baseline_value, m.candidate_value) == (1.0, 0.0)
     cont = {"kind": "continuous", "direction": "lower", "max_regression_pct": 10}
@@ -310,16 +360,52 @@ def test_runs_with_different_cases_are_an_input_error() -> None:
         )
 
 
-def test_exact_tie_at_min_effect_passes() -> None:
+def test_exact_tie_at_min_effect_is_inconclusive() -> None:
     # Every case: baseline 20/20, candidate 19/20 -> delta exactly -0.05 per case (computed as
-    # -0.050000000000000044 in floats). The rule says FAIL only when worse than -min_effect.
+    # -0.050000000000000044 in floats), interval [-0.05, -0.05]. FAIL needs an estimate worse
+    # than -min_effect and PASS needs low above -min_effect: a drop of exactly m is neither
+    # "bigger than m" nor "smaller than m". The 1e-9 tolerance keeps float noise out of it.
     base: Spec = {"acc": {c: [True] * 20 for c in ids(5)}}
     cand: Spec = {"acc": {c: [True] * 19 + [False] for c in ids(5)}}
     for direction in ("higher", "lower"):
         rule = {"kind": "proportion", "direction": direction, "min_effect": 0.05}
         flip = direction == "lower"
         m = only(run(policy({"acc": rule}), cand if flip else base, base if flip else cand), "acc")
-        assert m.verdict == "PASS", (direction, m.reason)
+        assert m.verdict == "INCONCLUSIVE", (direction, m.reason)
+
+
+def test_bonferroni_splits_alpha_across_statistical_metrics_only() -> None:
+    # Same data for the first metric; the 5-metric policy adds four more proportion metrics
+    # plus a hard and an info metric, which must not count toward k.
+    cand = {"acc": {c: [i >= 5] for i, c in enumerate(ids(10))}}  # half the cases break
+    base = {"acc": same(10, True)}
+    one = run(policy({"acc": PROP}), base, cand)
+    names = ["acc", "m1", "m2", "m3", "m4"]
+    extra: dict[str, Mapping[str, Any]] = {n: PROP for n in names}
+    extra["inj"] = HARD_TRUE
+    extra["note"] = {"kind": "info"}
+    b5: dict[str, Mapping[str, Sequence[Value]]] = {n: same(10, True) for n in names}
+    c5: dict[str, Mapping[str, Sequence[Value]]] = {n: cand["acc"] for n in names}
+    b5["inj"] = c5["inj"] = same(10, False)
+    b5["note"] = c5["note"] = same(10, 1.0)
+    five = run(policy(extra), b5, c5)
+    assert (one.n_statistical_metrics, five.n_statistical_metrics) == (1, 5)
+    # Two-sided 1 - 2*alpha/k: 0.90 for k=1, 0.98 for k=5; per bound 1 - alpha/k: 0.95, 0.99.
+    assert one.interval_confidence == pytest.approx(0.90)
+    assert five.interval_confidence == pytest.approx(0.98)
+    assert one.bound_confidence == pytest.approx(0.95)
+    assert five.bound_confidence == pytest.approx(0.99)
+    a, b = only(one, "acc"), only(five, "acc")
+    assert a.estimate == b.estimate == pytest.approx(-0.5)
+    assert a.low is not None and a.high is not None and b.low is not None and b.high is not None
+    assert (b.high - b.low) > (a.high - a.low)
+
+
+def test_no_statistical_metric_has_no_interval_confidence() -> None:
+    spec = {"inj": same(3, False)}
+    result = run(policy({"inj": HARD_TRUE}), spec, spec)
+    assert (result.n_statistical_metrics, result.interval_confidence) == (0, None)
+    assert result.verdict == "PASS"
 
 
 # ---------------------------------------------------------------- overall
@@ -409,3 +495,59 @@ def test_negative_continuous_values() -> None:
     cand = {"lat": {"a": [1.0], "b": [-2.0], "c": [1.0]}}
     with pytest.raises(GateInputError, match="negative.*'cand'.*b"):
         run(policy({"lat": LAT_LOWER}), base, cand)
+
+
+def test_intervals_use_the_bonferroni_level_for_both_kinds() -> None:
+    # One statistical metric per policy, so k = 1 and every interval must be two-sided at
+    # 1 - 2*0.05/1 = 0.90, not at 1 - alpha = 0.95. Each engine interval must equal the stats
+    # function called directly at 0.90 (cases sorted c00..c07, as the engine pairs them).
+    rates = [1.0, 0.5, 1.0, 0.5, 1.0, 1.0, 0.5, 1.0]
+    base_p: Spec = {"acc": {c: [True, True] for c in ids(8)}}
+    cand_p: Spec = {"acc": {c: [True, r == 1.0] for c, r in zip(ids(8), rates, strict=True)}}
+    m = only(run(policy({"acc": PROP}), base_p, cand_p), "acc")
+    want = paired_t_interval([1.0] * 8, rates, confidence=0.90)
+    assert (m.estimate, m.low, m.high) == (want.estimate, want.low, want.high)
+    assert m.low != paired_t_interval([1.0] * 8, rates, confidence=0.95).low
+
+    base_l = [100.0, 120.0, 90.0, 110.0, 105.0, 95.0, 130.0, 100.0]
+    cand_l = [110.0, 118.0, 99.0, 140.0, 100.0, 97.0, 150.0, 104.0]
+    base_c: Spec = {"lat": {c: [v] for c, v in zip(ids(8), base_l, strict=True)}}
+    cand_c: Spec = {"lat": {c: [v] for c, v in zip(ids(8), cand_l, strict=True)}}
+    lat = only(run(policy({"lat": LAT_LOWER}), base_c, cand_c), "lat")
+    kw = {"n_resamples": 2000, "seed": 7}
+    want_r = paired_bootstrap_ratio_of_means(base_l, cand_l, confidence=0.90, **kw)
+    assert (lat.estimate, lat.low, lat.high) == (want_r.estimate, want_r.low, want_r.high)
+    assert lat.low != paired_bootstrap_ratio_of_means(base_l, cand_l, confidence=0.95, **kw).low
+
+
+def test_continuous_large_estimate_without_low_above_one_is_not_fail() -> None:
+    # Ten cases at 1.0 in both runs, except one candidate case at 10.0: ratio 19/10 = 1.9, well
+    # above 1.25. But a resample that never draws that case (probability 0.9**10, about 0.35,
+    # far above the 5% tail) has ratio 1.0, so the lower bound is 1.0 and FAIL (low > 1) can't
+    # hold; the upper bound is above 1.25, so PASS can't either -> INCONCLUSIVE.
+    base: Spec = {"lat": same(10, 1.0)}
+    cand: Spec = {"lat": {c: [10.0 if i == 0 else 1.0] for i, c in enumerate(ids(10))}}
+    m = only(run(policy({"lat": LAT_LOWER}), base, cand), "lat")
+    assert m.estimate == pytest.approx(1.9)
+    assert m.low == pytest.approx(1.0)
+    assert m.verdict == "INCONCLUSIVE"
+
+
+def test_default_min_cases_keeps_small_suites_inconclusive() -> None:
+    # Without min_cases in the policy the default is 20 (ADR-0001 §5). Half of 10 cases
+    # breaking is a clear regression, but 10 paired cases are too few: INCONCLUSIVE. The same
+    # pattern over 20 cases FAILs.
+    doc_without_min_cases = policy({"acc": PROP}).model_dump(by_alias=True, exclude={"min_cases"})
+    default = Policy.model_validate(doc_without_min_cases)
+    assert default.min_cases == 20
+    small = {"acc": {c: [i >= 5] for i, c in enumerate(ids(10))}}
+    m = only(run(default, {"acc": same(10, True)}, small), "acc")
+    assert (m.verdict, m.reason) == ("INCONCLUSIVE", "fewer than 20 paired cases (10)")
+    big = {"acc": {c: [i >= 10] for i, c in enumerate(ids(20))}}
+    assert only(run(default, {"acc": same(20, True)}, big), "acc").verdict == "FAIL"
+    # Continuous metrics follow the same minimum: latency doubled on all 10 cases would FAIL
+    # with enough cases, but stays INCONCLUSIVE below 20.
+    lat_policy = policy({"lat": LAT_LOWER}).model_copy(update={"min_cases": 20})
+    doubled = {"lat": {c: [2.0] for c in ids(10)}}
+    lat = only(run(lat_policy, {"lat": same(10, 1.0)}, doubled), "lat")
+    assert (lat.verdict, lat.reason) == ("INCONCLUSIVE", "fewer than 20 paired cases (10)")

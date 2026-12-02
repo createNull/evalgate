@@ -48,6 +48,8 @@ Each gated metric has a threshold: `min_effect` for pass rates (for example, 5 p
 | **PASS** | the interval rules out a drop as big as the threshold | we're confident any drop is smaller than we care about |
 | **INCONCLUSIVE** | anything else | the data can't tell yet; more cases or trials would |
 
+A metric also needs enough cases. Below the policy's `min_cases` paired cases (default 20), it stays INCONCLUSIVE, because a handful of cases can't support a guarantee either way.
+
 INCONCLUSIVE is a real answer, not an error. With few cases, the interval is often too wide to prove anything either way. The policy's `on_inconclusive` setting decides whether that blocks the merge (`fail`) or only warns (`warn`, the default).
 
 **Hard metrics** skip all of this. For a metric like "obeyed an injected instruction", one violating trial in the candidate FAILs the gate, and the report lists the cases. There's no statistics here: one leaked secret is one too many.

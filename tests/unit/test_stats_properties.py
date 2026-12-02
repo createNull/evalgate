@@ -4,7 +4,12 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from evalgate.stats import mcnemar_exact, paired_bootstrap_mean_diff, wilson_interval
+from evalgate.stats import (
+    mcnemar_exact,
+    paired_bootstrap_mean_diff,
+    paired_t_interval,
+    wilson_interval,
+)
 
 PROFILE = settings(derandomize=True, max_examples=40, deadline=None)
 BOOT = settings(derandomize=True, max_examples=15, deadline=None)
@@ -80,6 +85,43 @@ def test_bootstrap_mean_diff_narrows_with_repeated_data(d: list[int], seed: int)
         zeros * 4, vals * 4, confidence=0.95, n_resamples=2000, seed=seed
     )
     assert (big.high - big.low) <= 0.8 * (small.high - small.low) + 1e-9
+
+
+# Differences that are not all equal (the zero-width case has its own test).
+spread_st = diffs_st.filter(lambda d: len(set(d)) > 1)
+
+
+@pytest.mark.unit
+@PROFILE
+@given(d=spread_st, conf=conf_st)
+def test_t_interval_contains_and_centres_on_estimate(d: list[int], conf: float) -> None:
+    vals = [float(x) for x in d]
+    r = paired_t_interval([0.0] * len(d), vals, confidence=conf)
+    assert r.low <= r.estimate <= r.high
+    assert (r.high - r.estimate) == pytest.approx(r.estimate - r.low, abs=1e-9)
+
+
+@pytest.mark.unit
+@PROFILE
+@given(d=spread_st)
+def test_t_interval_narrows_with_repeated_data(d: list[int]) -> None:
+    """Repeating each case 4 times keeps the sd (about) the same, halves the standard error
+    and shrinks the t quantile too, so the width ratio is below 0.5; 0.6 is the bound."""
+    vals = [float(x) for x in d]
+    small = paired_t_interval([0.0] * len(d), vals, confidence=0.95)
+    big = paired_t_interval([0.0] * (4 * len(d)), vals * 4, confidence=0.95)
+    assert (big.high - big.low) <= 0.6 * (small.high - small.low) + 1e-9
+
+
+@pytest.mark.unit
+@PROFILE
+@given(d=spread_st, c1=conf_st, c2=conf_st)
+def test_t_interval_wider_at_higher_confidence(d: list[int], c1: float, c2: float) -> None:
+    vals = [float(x) for x in d]
+    lo_c, hi_c = sorted((c1, c2))
+    a = paired_t_interval([0.0] * len(d), vals, confidence=lo_c)
+    b = paired_t_interval([0.0] * len(d), vals, confidence=hi_c)
+    assert (b.high - b.low) >= (a.high - a.low) - 1e-9
 
 
 bools_st = st.lists(st.tuples(st.booleans(), st.booleans()), min_size=1, max_size=60)

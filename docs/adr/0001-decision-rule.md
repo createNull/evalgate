@@ -1,6 +1,8 @@
 # ADR-0001: The decision rule
 
-Status: Accepted. Laur chose the three options below on 2026-12-02. Implementing them in `evalgate.stats` and `evalgate.gate` is a separate task.
+Status: Accepted. Laur chose the three options below on 2026-12-02. They are implemented in `evalgate.stats` and `evalgate.gate` by [PR #11](https://github.com/createNull/evalgate/pull/11).
+
+Amended 2026-12-02: added §5, a minimum number of paired cases, also chosen by Laur after the implementation review.
 
 ## Context
 
@@ -62,6 +64,14 @@ For a continuous metric, with ratio r and allowed regression t = `max_regression
 
 The overall verdict is FAIL if any gated metric FAILs, else INCONCLUSIVE if any is INCONCLUSIVE, else PASS. `on_inconclusive` (`warn` or `fail`) decides whether INCONCLUSIVE blocks the merge.
 
+### 5. A minimum number of paired cases
+
+A proportion or continuous metric needs at least `min_cases` paired cases before it can PASS or FAIL. Below that it is INCONCLUSIVE, with the reason "fewer than N paired cases". `min_cases` is a policy key: at least 2, default 20.
+
+- **Why:** the error bounds in §3 and §4 assume each interval reaches its stated coverage. With only a few cases they don't. A handful of cases often gives a zero-width interval that looks certain.
+- **Evidence:** the implementation review simulated the gate at small case counts ([PR #11](https://github.com/createNull/evalgate/pull/11)). Both bounds failed with a handful of cases and held at about 20.
+- **Why 20:** it's also the size of the example's smoke suite. Policies for larger suites can raise it.
+
 ## Options considered
 
 **Interval for pass-rate differences:**
@@ -87,7 +97,7 @@ The overall verdict is FAIL if any gated metric FAILs, else INCONCLUSIVE if any 
 - **Less power per metric:** Bonferroni lowers each metric's power to detect a regression as the number of gated metrics grows. A policy with fewer gated metrics (moving some to `info`) gets more power on the rest.
 - **Assumptions and limitations:**
   - **Cases are independent.** If cases come in related groups, such as several questions about one passage, the intervals are too narrow. That would need clustered standard errors (Miller 2024, §2.2), which evalgate doesn't implement in v1.
-  - **The t-interval relies on the Central Limit Theorem.** With very few cases (about 10), or per-case differences that are extremely lopsided, it can be off. T3.2 includes small grids to show this.
+  - **The t-interval relies on the Central Limit Theorem.** With very few cases, or per-case differences that are extremely lopsided, it can be off. `min_cases` (§5) keeps the gate from deciding on too few cases, and T3.2 measures how the gate behaves around that minimum.
   - **The latency/cost ratio bootstrap can be too narrow** with heavy-tailed values at about 30 cases. T3.2 measures it, and T3.3 may switch it to a t-interval on the log scale.
   - **`min_effect` and `max_regression_pct` are product decisions.** The gate can only tell whether a change of that size happened.
 - **Code changes:**
