@@ -551,3 +551,12 @@ def test_default_min_cases_keeps_small_suites_inconclusive() -> None:
     doubled = {"lat": {c: [2.0] for c in ids(10)}}
     lat = only(run(lat_policy, {"lat": same(10, 1.0)}, doubled), "lat")
     assert (lat.verdict, lat.reason) == ("INCONCLUSIVE", "fewer than 20 paired cases (10)")
+
+
+def test_overflowing_latency_ratio_is_inconclusive() -> None:
+    # Baseline 1e-300 against candidate 1e10 on every case: the ratio overflows to inf, which
+    # can't be judged (or written as JSON), so the metric is INCONCLUSIVE, not a crash.
+    m = only(
+        run(policy({"lat": LAT_LOWER}), {"lat": same(3, 1e-300)}, {"lat": same(3, 1e10)}), "lat"
+    )
+    assert (m.verdict, m.reason) == ("INCONCLUSIVE", "ratio of means is not finite")

@@ -39,7 +39,7 @@ class ProportionMetric(_Frozen):
 
     kind: Literal["proportion"]
     direction: Direction
-    min_effect: Annotated[float, Field(gt=0, lt=1)]
+    min_effect: Annotated[float, Field(gt=0, lt=1, allow_inf_nan=False)]
     requires_judge: StrictBool = False
 
 
@@ -48,7 +48,7 @@ class ContinuousMetric(_Frozen):
 
     kind: Literal["continuous"]
     direction: Direction
-    max_regression_pct: Annotated[float, Field(gt=0)]
+    max_regression_pct: Annotated[float, Field(gt=0, allow_inf_nan=False)]
     requires_judge: StrictBool = False
 
     @model_validator(mode="after")
@@ -78,12 +78,12 @@ MetricPolicy = Annotated[
 
 
 class JudgeSettings(_Frozen):
-    min_kappa: Annotated[float, Field(ge=-1, le=1)] | None = None
+    min_kappa: Annotated[float, Field(ge=-1, le=1, allow_inf_nan=False)] | None = None
 
 
 class Policy(_Frozen):
     schema_version: Literal["evalgate.policy/v1"] = Field(alias="schema")
-    alpha: Annotated[float, Field(gt=0, lt=0.5)]
+    alpha: Annotated[float, Field(gt=0, lt=0.5, allow_inf_nan=False)]
     # Capped: memory grows with resamples × cases (about 240 MB at 100,000 × 150 cases).
     bootstrap_resamples: Annotated[StrictInt, Field(ge=1, le=100_000)]
     seed: Annotated[StrictInt, Field(ge=0)]

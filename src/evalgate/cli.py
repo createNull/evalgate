@@ -1,6 +1,15 @@
 """Command-line entry point for evalgate."""
 
+import traceback
+from pathlib import Path
+from typing import Annotated
+
 import typer
+
+from evalgate.aggregate import AggregationError, VariantSummary, aggregate_results
+from evalgate.contract import ResultsValidationError, load_results
+from evalgate.gate import GateInputError, Policy, PolicyError, evaluate_gate, load_policy
+from evalgate.report import render_gate_json, render_gate_markdown
 
 app = typer.Typer()
 
@@ -8,3 +17,74 @@ app = typer.Typer()
 @app.callback()
 def main() -> None:
     """Statistical CI gate for LLM evals."""
+
+
+def _echo(text: str, *, err: bool = False) -> None:
+    # Write UTF-8 bytes: a non-UTF-8 stream (e.g. cp1252 on Windows CI) would otherwise
+    # raise UnicodeEncodeError on non-ASCII ids, and an uncaught error exits 1 ("blocking").
+    typer.echo(text.encode("utf-8"), nl=False, err=err)
+
+
+def _error(message: str) -> typer.Exit:
+    _echo(f"evalgate: error: {message}\n", err=True)
+    return typer.Exit(code=2)
+
+
+def _single_variant(path: Path) -> VariantSummary:
+    aggregation = aggregate_results(load_results(path))
+    if len(aggregation.variants) != 1:
+        names = ", ".join(repr(v.variant) for v in aggregation.variants)
+        raise AggregationError(
+            f"{path} must contain exactly one variant, found {len(aggregation.variants)}: {names}"
+        )
+    return aggregation.variants[0]
+
+
+@app.command()
+def gate(
+    baseline_path: Annotated[
+        Path, typer.Option("--baseline", help="Results file of the baseline run.")
+    ],
+    candidate_path: Annotated[
+        Path, typer.Option("--candidate", help="Results file of the candidate run.")
+    ],
+    policy_path: Annotated[Path, typer.Option("--policy", help="Policy YAML file.")],
+    report: Annotated[
+        Path | None, typer.Option("--report", help="Write the Markdown report to this file.")
+    ] = None,
+    json_out: Annotated[
+        Path | None, typer.Option("--json", help="Write the JSON report to this file.")
+    ] = None,
+    seed: Annotated[
+        int | None, typer.Option(min=0, help="Override the policy's bootstrap seed.")
+    ] = None,
+) -> None:
+    """Compare a candidate run to a baseline. Exit 0 if not blocking, 1 if blocking, 2 on error."""
+    try:
+        policy: Policy = load_policy(policy_path)
+        if seed is not None:
+            policy = policy.model_copy(update={"seed": seed})
+        baseline_variant = _single_variant(baseline_path)
+        candidate_variant = _single_variant(candidate_path)
+        result = evaluate_gate(policy, baseline_variant, candidate_variant)
+        # Render both before writing either, so a rendering error leaves no partial output.
+        md = render_gate_markdown(result)
+        js = render_gate_json(result)
+        if report is not None:
+            report.write_text(md, encoding="utf-8")
+        if json_out is not None:
+            json_out.write_text(js, encoding="utf-8")
+        _echo(md)
+    except (
+        PolicyError,
+        ResultsValidationError,
+        AggregationError,
+        GateInputError,
+        OSError,
+    ) as exc:
+        raise _error(str(exc)) from exc
+    except Exception as exc:
+        # Exit 1 means "the gate blocks this change"; a crash must never look like that.
+        _echo(traceback.format_exc(), err=True)
+        raise _error(f"internal error: {type(exc).__name__}: {exc}") from exc
+    raise typer.Exit(code=1 if result.blocking else 0)

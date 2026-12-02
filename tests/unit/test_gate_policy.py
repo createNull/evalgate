@@ -232,3 +232,24 @@ def test_min_cases_defaults_to_20_and_is_validated(tmp_path: Path) -> None:
         doc["min_cases"] = bad
         with pytest.raises(PolicyError, match="min_cases"):
             load_policy(write(tmp_path, doc))
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("max_regression_pct", ".inf"), ("min_effect", ".nan"), ("alpha", ".nan")]
+)
+def test_non_finite_numbers_are_rejected(tmp_path: Path, field: str, value: str) -> None:
+    # An infinite threshold would make every ratio PASS, and can't be written as JSON.
+    rule = {
+        "max_regression_pct": "{kind: continuous, direction: lower, max_regression_pct: VALUE}",
+        "min_effect": "{kind: proportion, direction: higher, min_effect: VALUE}",
+        "alpha": "{kind: proportion, direction: higher, min_effect: 0.05}",
+    }[field].replace("VALUE", value)
+    alpha = value if field == "alpha" else "0.05"
+    path = tmp_path / "policy.yaml"
+    path.write_text(
+        f"schema: evalgate.policy/v1\nalpha: {alpha}\nbootstrap_resamples: 1000\nseed: 1\n"
+        f"min_trials: 1\non_inconclusive: warn\nprimary_metric: m\nmetrics:\n  m: {rule}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(PolicyError, match=field):
+        load_policy(path)

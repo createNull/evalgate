@@ -121,3 +121,12 @@ def test_ratio_baseline_validation() -> None:
         paired_bootstrap_ratio_of_means(
             [0.0, 0.0], [1.0, 1.0], confidence=0.95, n_resamples=10, seed=1
         )
+
+
+@pytest.mark.unit
+def test_ratio_that_overflows_is_rejected() -> None:
+    """mean([1e10, 1e10]) / mean([1e-300, 1e-300]) = 1e310, beyond float range (inf)."""
+    with pytest.raises(ValueError, match="not finite"):
+        paired_bootstrap_ratio_of_means(
+            [1e-300, 1e-300], [1e10, 1e10], confidence=0.95, n_resamples=10, seed=1
+        )
