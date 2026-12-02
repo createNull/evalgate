@@ -39,7 +39,7 @@ DEFAULT_SEED = 20261202
 
 MAIN_CASES = (20, 30, 80, 150)
 MAIN_TRIALS = (1, 3, 5)
-MAIN_DELTAS = (0.0, 0.05, 0.10)
+MAIN_DELTAS = (0.0, 0.05, 0.10, 0.20)
 LATENCY_CASES = (20, 30, 80, 150)
 LATENCY_TRIALS = (1, 3)
 LATENCY_SIGMAS = (0.2, 1.0)
@@ -368,7 +368,7 @@ def render_markdown(
         " settings therefore share the same random numbers (common random numbers): within a"
         " repetition, the baseline's pass/fail outcomes and costs are identical across them (its"
         " latency changes only with sigma), and raising delta can only turn candidate passes into"
-        " failures. The policy's own bootstrap seed is used unchanged in every gate call.",
+        " failures.",
         "",
         "The true drop is the mean over cases of baseline pass probability minus candidate pass"
         " probability, averaged over the repetitions of a cell. It can be smaller than delta,"
@@ -408,13 +408,13 @@ def render_markdown(
         "## Table 3: latency ratio (delta = 0)",
         "",
         "The candidate's latency is the baseline's times the latency factor, so the factor is"
-        " the true ratio of mean latencies. The policy margin is a factor of"
+        " the true per-case ratio. The policy margin is a factor of"
         f" {_num(margin)} (1 + max_regression_pct / 100). At a factor of 1 a `latency_ms` FAIL"
         " is a false FAIL; at a factor at or above the margin a `latency_ms` PASS is a false"
         " PASS. ADR-0001 bounds each by alpha/k per metric. As in Table 2, a FAIL also needs"
         " the estimate beyond the margin, so at a factor equal to the margin the FAIL rate stays"
-        " near or below one half by construction of the rule. The ratio interval comes from the"
-        " percentile bootstrap, whose limitation with heavy-tailed latency ADR-0001 records; the"
+        " near or below one half by construction of the rule. The interval is a paired"
+        " t-interval on per-case log ratios (ADR-0001 §2); the"
         f" rows with latency_trial_sigma {_num(heaviest_sigma)} are the heaviest-tailed case.",
         "",
     ]

@@ -86,9 +86,8 @@ def render_gate_markdown(result: GateResult) -> str:
             f"- Blocking: {blocking} (on_inconclusive: {result.on_inconclusive})",
             f"- Statistical metrics: {result.n_statistical_metrics}; "
             f"alpha {result.alpha}; intervals {_interval(result)}",
-            f"- Bootstrap: {result.bootstrap_resamples} resamples, seed {result.seed}",
             "- Estimates: proportion = difference of pass rates, signed so negative is worse; "
-            "continuous = candidate ÷ baseline",
+            "continuous = geometric mean of per-case candidate ÷ baseline",
         ]
     )
     table = "\n".join([_TABLE_HEADER, _TABLE_ALIGN, *(_row(m) for m in result.metrics)])

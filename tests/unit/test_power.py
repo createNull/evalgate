@@ -27,8 +27,7 @@ REPS = 4
 
 @pytest.fixture(scope="module")
 def policy() -> Policy:
-    # Few resamples keep the tests fast; the policy file itself is what the study loads.
-    return load_policy(POLICY_PATH).model_copy(update={"bootstrap_resamples": 200})
+    return load_policy(POLICY_PATH)
 
 
 def _study(policy: Policy, reps: int = REPS) -> Study:

@@ -32,8 +32,6 @@ def make_policy(*, with_hard: bool = True) -> Policy:
         {
             "schema": "evalgate.policy/v1",
             "alpha": 0.05,
-            "bootstrap_resamples": 2000,
-            "seed": 7,
             "min_trials": 1,
             "min_cases": 2,
             "on_inconclusive": "warn",

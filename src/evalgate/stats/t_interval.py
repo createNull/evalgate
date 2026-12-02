@@ -39,3 +39,31 @@ def paired_t_interval(
         return Interval(estimate=mean, low=mean, high=mean)
     ci = ttest_1samp(diff, 0.0).confidence_interval(confidence_level=confidence)
     return Interval(estimate=float(np.mean(diff)), low=float(ci.low), high=float(ci.high))
+
+
+def paired_log_ratio_t_interval(
+    baseline: Sequence[float], candidate: Sequence[float], *, confidence: float
+) -> Interval:
+    """Two-sided t-interval for the geometric mean of the per-case ratios candidate / baseline.
+
+    A paired t-interval on log(candidate_i) - log(baseline_i), exponentiated. The estimate is
+    the geometric mean of candidate_i / baseline_i: the change in the typical case, not the
+    ratio of the two totals. Every value must be finite and strictly positive.
+    """
+    if len(baseline) != len(candidate):
+        raise ValueError(
+            f"baseline and candidate must have equal length, got {len(baseline)} and "
+            f"{len(candidate)}"
+        )
+    b = np.asarray(baseline, dtype=np.float64)
+    c = np.asarray(candidate, dtype=np.float64)
+    if not (np.all(np.isfinite(b)) and np.all(np.isfinite(c))):
+        raise ValueError("values must be finite")
+    if np.any(b <= 0) or np.any(c <= 0):
+        raise ValueError("values must be strictly positive for a log ratio")
+    iv = paired_t_interval(np.log(b).tolist(), np.log(c).tolist(), confidence=confidence)
+    with np.errstate(over="ignore", under="ignore"):
+        out = np.exp([iv.estimate, iv.low, iv.high])
+    if not np.all(np.isfinite(out)) or out[1] <= 0:
+        raise ValueError("geometric mean ratio is outside the floating-point range")
+    return Interval(estimate=float(out[0]), low=float(out[1]), high=float(out[2]))

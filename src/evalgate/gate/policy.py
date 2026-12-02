@@ -44,7 +44,7 @@ class ProportionMetric(_Frozen):
 
 
 class ContinuousMetric(_Frozen):
-    """A non-negative numeric metric (latency, cost), gated on the ratio of means."""
+    """A non-negative numeric metric (latency, cost), gated on the geometric mean ratio."""
 
     kind: Literal["continuous"]
     direction: Direction
@@ -84,9 +84,6 @@ class JudgeSettings(_Frozen):
 class Policy(_Frozen):
     schema_version: Literal["evalgate.policy/v1"] = Field(alias="schema")
     alpha: Annotated[float, Field(gt=0, lt=0.5, allow_inf_nan=False)]
-    # Capped: memory grows with resamples × cases (about 240 MB at 100,000 × 150 cases).
-    bootstrap_resamples: Annotated[StrictInt, Field(ge=1, le=100_000)]
-    seed: Annotated[StrictInt, Field(ge=0)]
     min_trials: Annotated[StrictInt, Field(ge=1)]
     # Below this many paired cases a proportion or continuous metric stays INCONCLUSIVE:
     # the intervals' error guarantees need enough cases (ADR-0001 §5).

@@ -55,15 +55,10 @@ def gate(
     json_out: Annotated[
         Path | None, typer.Option("--json", help="Write the JSON report to this file.")
     ] = None,
-    seed: Annotated[
-        int | None, typer.Option(min=0, help="Override the policy's bootstrap seed.")
-    ] = None,
 ) -> None:
     """Compare a candidate run to a baseline. Exit 0 if not blocking, 1 if blocking, 2 on error."""
     try:
         policy: Policy = load_policy(policy_path)
-        if seed is not None:
-            policy = policy.model_copy(update={"seed": seed})
         baseline_variant = _single_variant(baseline_path)
         candidate_variant = _single_variant(candidate_path)
         result = evaluate_gate(policy, baseline_variant, candidate_variant)

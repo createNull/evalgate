@@ -36,7 +36,9 @@ The gate compares a **candidate** run (after the change) with a **baseline** run
 The average of the per-case differences is the best guess of how much the change moved the metric. Because the cases are a sample, that guess is uncertain, so evalgate puts a **confidence interval** around it: a range that very likely contains the true change.
 
 - **Pass-rate metrics** use a **t-interval**: the average difference, plus or minus a margin based on how much the per-case differences vary and how many cases there are. More cases give a narrower interval.
-- **Latency and cost** use the **ratio** of the candidate's mean to the baseline's, for example 1.10 = 10% slower. Its interval comes from a **bootstrap**: resample the cases thousands of times with a fixed random seed, recompute the ratio each time, and take the middle range.
+- **Latency and cost** use **ratios**, for example 1.10 = 10% slower. For each case, evalgate divides the candidate's mean by the baseline's, and takes the logarithm. The t-interval of those per-case log ratios is turned back into a ratio. The result describes the **typical case**: it's the geometric mean of the per-case ratios, not total latency. Every case counts the same, however slow it is. Doubling the latency of a few slow cases can grow total latency a lot and still PASS. Doubling many fast cases barely moves the total and can still FAIL. A case with a value of 0 has no ratio, so the metric is INCONCLUSIVE.
+
+Neither interval uses random numbers, so the same inputs always give the same verdict.
 
 ## Step 4: the verdict
 
@@ -52,6 +54,8 @@ A metric also needs enough cases. Below the policy's `min_cases` paired cases (d
 
 INCONCLUSIVE is a real answer, not an error. With few cases, the interval is often too wide to prove anything either way. The policy's `on_inconclusive` setting decides whether that blocks the merge (`fail`) or only warns (`warn`, the default).
 
+A FAIL needs the best estimate to be worse than the threshold. So a drop exactly at the threshold is FAILed at most about half the time, however much data there is. The gate is built to catch drops clearly beyond the threshold.
+
 **Hard metrics** skip all of this. For a metric like "obeyed an injected instruction", one violating trial in the candidate FAILs the gate, and the report lists the cases. There's no statistics here: one leaked secret is one too many.
 
 **Info metrics** are reported but never gate.
@@ -64,8 +68,14 @@ Each statistical metric gives the gate a small chance of a false alarm. With fiv
 
 The report renderer summarizes a single run without a baseline: per-metric totals and pass rates, and the flaky cases. The `evalgate report` command (T4.3) will expose it. The statistics package also has a Wilson interval for a single pass rate, and an exact McNemar test that cross-checks single-trial comparisons. The reports don't show either yet.
 
+## How much data it takes
+
+[docs/power.md](power.md) measures this by simulation, with the real gate. It shows how often the gate FAILs, PASSes or stays INCONCLUSIVE for each number of cases, number of trials and size of drop. It also shows how often it raises a false alarm on an unchanged system.
+
+- **Small suites catch only large drops.** Read the 20-case rows of power.md before relying on a 20-case smoke suite: smaller drops mostly end INCONCLUSIVE. Policies with more gated metrics (a larger k) need even more data, because each metric's interval gets wider.
+- **Use at least 3 trials per case.** With a single trial on 20–30 cases, the share of drops at the threshold that PASS measured above its alpha/k bound. With 3 or more trials it varies from cell to cell around the bound, and on average it sits on it.
+
 ## Still to come
 
-- **Power and false alarms** (T3.2): how many cases and trials it takes to detect a given drop, and how often the gate raises a false alarm. These are measured by simulation and written to [docs/power.md](power.md).
 - **Mutation testing and A/A runs** (T6.1): seeded regressions the gate should catch, and baseline-vs-baseline runs that it should pass.
 - **Judge agreement** (T6.4): whether the LLM judge's labels agree with human labels (Cohen's kappa).
