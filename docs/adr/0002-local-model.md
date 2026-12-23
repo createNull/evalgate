@@ -1,6 +1,6 @@
 # ADR-0002: The local model and runtime
 
-Status: Proposed (2026-12-23). The models have been installed and timed on Laur's machine. Laur still has to approve this ADR, including the 15-minute speed limit (§3) and the size of the smoke suite (§5).
+Status: Accepted. Laur approved it on 2026-12-23, including the 15-minute speed limit (§3) and a smoke suite of 40 tickets × 3 trials (§5).
 
 ## Context
 
@@ -53,7 +53,7 @@ The download is about 17.6 GB. The alternatives are under Options considered.
 
 The checks were written down before the first run:
 
-1. **Speed: passed.** The proposed limit is 15 minutes for the 120 calls. They took 7.5 minutes. The first run, which also had to load the triage model, took 7.4.
+1. **Speed: passed.** The limit is 15 minutes for the 120 calls. They took 7.5 minutes. The first run, which also had to load the triage model, took 7.4.
 2. **Valid output: passed.** Every measured reply followed its schema, with the keys in order and no thinking output. This says nothing about whether the answers are right; nobody has checked them against gold labels yet.
 3. **Memory: failed.** Triage and judge were supposed to stay loaded together. They don't when other apps are open, because Ollama goes by the free system memory. Each model runs fully on the GPU on its own, so grouping the calls (§4) replaces this requirement.
 
@@ -86,7 +86,7 @@ These rules and starting values are input for T5.2 and T5.3.
 
 | | Value |
 |---|---|
-| Tickets × trials | _40 × 3 proposed; Laur decides_ (the plan has 20 × 3) |
+| Tickets × trials | 40 × 3 (the plan had 20 × 3) |
 
 A larger suite catches smaller regressions but costs more time. The table shows how often the gate FAILs a worse candidate on simulated runs under Appendix D's five statistical metrics (k = 5), with 1,000 simulated runs per cell. The method is in [PR #21](https://github.com/createNull/evalgate/pull/21).
 
@@ -103,9 +103,9 @@ The last two scenarios both lower the mean pass rate by about 20 points. An unch
 
 - **More trials only help when all tickets get a bit worse.** When a change breaks some tickets completely, more trials of the same 20 tickets add almost nothing. The gate compares tickets, and trials only make each ticket's own score more exact.
 - **Broken tickets are a likely pattern here.** In a small check with the stand-in prompt, the triage model gave the same category in all 5 trials for each of 7 tickets.
-- **Why 40 × 3 is proposed:** it does much better than 20 × 10 on broken tickets, nearly as well on an even 20-point drop, and takes less time. An even 10-point drop is still missed most of the time.
+- **Why 40 × 3:** it does much better than 20 × 10 on broken tickets, nearly as well on an even 20-point drop, and takes less time. An even 10-point drop is still missed most of the time.
 - **48 × 3** would use every non-holdout ticket. It catches a bit more, but then the smoke suite and the development set are the same.
-- **What changes in the plan with 40 × 3:** the smoke suite in T5.3 has 40 fixed tickets instead of 20. T7.1 and T7.2 use that suite. `trials` in Appendix D stays 3, and `max_minutes` has to allow for the estimated time.
+- **What changes in the plan:** the smoke suite in T5.3 has 40 fixed tickets instead of 20. T7.1 and T7.2 use that suite. `trials` in Appendix D stays 3, and `max_minutes` has to allow for the estimated time.
 - **Fewer than 3 trials** isn't possible without also lowering `min_trials` in Appendix D's `policy.yaml`. The gate rejects runs below it.
 
 [`docs/power.md`](../power.md) has more sizes, but only for k = 3 and for drops that affect every ticket.
