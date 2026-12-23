@@ -6,6 +6,8 @@ Amended 2026-12-02: added §5, a minimum number of paired cases, also chosen by 
 
 Amended 2026-12-02 (T3.3): latency and cost now use a t-interval on per-case log ratios instead of the bootstrap (§2), and §6 records the review of the power study. Laur made these choices after reading [`docs/power.md`](../power.md).
 
+Amended 2026-12-23 (T5.0): [ADR-0002](0002-local-model.md) §5 set the example's smoke suite to 40 tickets × 3 trials. Where this ADR speaks of the smoke suite's size, it means the 20 × 3 planned at the time. The `min_cases` default stays 20.
+
 ## Context
 
 evalgate decides whether a change to a prompt, model or tool made an LLM system worse. It compares a candidate run with a baseline run on the same cases, with several trials per case. The verdict is PASS, FAIL or INCONCLUSIVE.
