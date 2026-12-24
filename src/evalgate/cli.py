@@ -5,6 +5,7 @@ import sys
 import traceback
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -13,6 +14,15 @@ import typer
 from evalgate.aggregate import AggregationError, VariantSummary, aggregate_results
 from evalgate.contract import ResultsValidationError, load_results
 from evalgate.gate import GateInputError, Policy, PolicyError, evaluate_gate, load_policy
+from evalgate.judge import (
+    Label,
+    LabelsError,
+    check_labels_match,
+    label_sample,
+    load_labels,
+    sample_records,
+    save_labels,
+)
 from evalgate.mutate import (
     MutantsConfig,
     MutantsError,
@@ -274,3 +284,75 @@ def mutate_collect(
             config_path, policy_path, baseline_path, results_dir, outputs
         )
         _report_study(config, policy, baseline, results_dir, report, json_out)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC).replace(microsecond=0)
+
+
+@app.command()
+def label(
+    results_path: Annotated[
+        Path, typer.Option("--results", help="Results file to draw the sample from.")
+    ],
+    out_path: Annotated[
+        Path,
+        typer.Option("--out", help="Labels file: created if missing, resumed if it exists."),
+    ],
+    sample_size: Annotated[int, typer.Option("--sample", min=1, help="Number of cases to label.")],
+    seed: Annotated[int, typer.Option("--seed", help="Seed for the sample.")],
+    shown: Annotated[
+        list[str],
+        typer.Option("--show", help="Field of the artifacts to show; repeat for each field."),
+    ],
+    guide_path: Annotated[
+        Path | None, typer.Option("--guide", help="Labeling guide: shown at the start and on ?.")
+    ] = None,
+) -> None:
+    """Label a sample of replies as good, acceptable or bad, blind to the judge.
+    Quit with q and run the same command to go on. Exit 0 when done or quit, 2 on error.
+    """
+    if out_path.resolve() in {results_path.resolve(), guide_path and guide_path.resolve()}:
+        raise _error("--out must not be the --results or --guide file")
+    if out_path.resolve().parent == results_path.resolve():
+        raise _error("--out must not be in the --results folder: it would be read as results")
+    labels: list[Label] = []
+    try:
+        guide = guide_path.read_text(encoding="utf-8") if guide_path is not None else None
+        sample = sample_records(load_results(results_path), shown, sample_size, seed)
+        if out_path.exists():
+            labels = load_labels(out_path)
+        check_labels_match(sample, labels)
+        # Writing the labels now shows an unwritable --out before the first question.
+        save_labels(out_path, labels, replacing=labels)
+        finished = label_sample(
+            sample,
+            labels,
+            show=shown,
+            guide=guide,
+            ask=lambda prompt: typer.prompt(
+                prompt, default="", show_default=False, prompt_suffix=""
+            ),
+            write=_echo,
+            save=lambda new, old: save_labels(out_path, new, replacing=old),
+            now=_utc_now,
+        )
+    except (typer.Abort, KeyboardInterrupt) as exc:
+        _echo("\n", err=True)  # the cursor is still behind the prompt
+        raise _error(
+            f"stopped by Ctrl-C or end of input; {len(labels)} labels are saved in {out_path}"
+        ) from exc
+    except (
+        ResultsValidationError,
+        LabelsError,
+        OSError,
+        UnicodeDecodeError,
+    ) as exc:
+        raise _error(str(exc)) from exc
+    except Exception as exc:
+        _echo(traceback.format_exc(), err=True)
+        raise _error(f"internal error: {type(exc).__name__}: {exc}") from exc
+    if finished:
+        _echo(f"All {len(sample)} labeled in {out_path}.\n")
+    else:
+        _echo(f"{len(labels)} of {len(sample)} done. Run the same command to go on.\n")
