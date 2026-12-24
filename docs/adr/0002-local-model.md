@@ -49,7 +49,7 @@ On Apple Silicon, Ollama can run a model on two engines: MLX, or llama.cpp with 
 
 The download is about 17.6 GB. The alternatives are under Options considered.
 
-**How they were timed.** The real prompts and the runner don't exist until T5.2 and T5.3, so [`ticket_triage.timing`](../../examples/ticket_triage/src/ticket_triage/timing.py) stands in for them. It makes the 120 calls of a smoke run on 20 made-up tickets, with the reply fields from the plan and the settings in §4, and then times the small triage model on the same tickets. It writes [`docs/local-model-timing.md`](../local-model-timing.md), which has all the numbers. T5.3's first real smoke run has to confirm them, because longer prompts or replies take longer.
+**How they were timed.** The real prompts and the runner don't exist until T5.2 and T5.3, so [`ticket_triage.timing`](../../examples/ticket_triage/src/ticket_triage/timing.py) stands in for them. It makes the 120 calls of a smoke run on 20 made-up tickets, with the reply fields from the plan and the settings in §4 except `num_batch`, which was added later, and then times the small triage model on the same tickets. It writes [`docs/local-model-timing.md`](../local-model-timing.md), which has all the numbers. T5.3's first real smoke run has to confirm them, because longer prompts or replies take longer.
 
 The checks were written down before the first run:
 
@@ -68,9 +68,10 @@ These rules and starting values are input for T5.2 and T5.3.
 | `top_p`, `top_k` | 0.8, 20 | not sent | Same advice for 9B |
 | `presence_penalty` | 1.5 | not sent | Same advice for 9B, and already the tag's default |
 | `num_ctx` | 8192 | 8192 | Far more than the stand-in prompts need, and the real ones will be longer |
+| `num_batch` | 512 | 512 | Added after T7.1: see Consequences |
 | `num_predict` | 1024 | 512 | A cap that normal replies shouldn't reach. The default is no limit |
 
-- **Send these settings in every request.** Otherwise the defaults come from the model tag or, for `num_ctx`, from the machine's GPU memory.
+- **Send these settings in every request.** Otherwise the defaults come from the model tag or, for `num_ctx`, from the machine's GPU memory, and for `num_batch` from the memory that is free when the model loads.
 - **Both triage sizes use the same settings,** so the `model-small` mutant changes only the model. Qwen's advice for the 2B model is different (temperature 1.0, presence penalty 2.0).
 - **T5.2 picks the value for `TRIAGE_TEMPERATURE=high`.** It has to be clearly above 0.7.
 - **Don't send a seed.** Trials have to be independent samples. If a baseline and a candidate shared seeds, an A/A run would compare near-copies and hide false alarms. Without a seed, Ollama passes −1 to llama.cpp, which means a random seed. The Modelfile reference gives a default of 0, but the code doesn't do that.
@@ -78,7 +79,7 @@ These rules and starting values are input for T5.2 and T5.3.
 - **`latency_ms` is the triage call's `total_duration` minus its `load_duration`,** converted to milliseconds. Loading the model is not the model's latency. The judge's time is not included, so the runtime estimate in T6.1, which uses `latency_ms`, has to add it.
 - **Make all triage calls of a run first, then all judge calls.** Ollama decides by the free system memory, not by the GPU's limit. With other apps open it found 2.2 GiB free, needed 10.0 GiB for the judge, and unloaded the triage model. Alternating the two would load a model before every call.
 - **Go through all tickets once per trial,** instead of repeating one ticket several times in a row. A prompt that was just sent comes almost entirely from Ollama's cache, so its latency would be too low.
-- **Warm up each model before its first measured call,** with the same settings. A different `num_ctx` makes Ollama load the model again.
+- **Warm up each model before its first measured call,** with the same settings. A different `num_ctx` or `num_batch` makes Ollama load the model again.
 - **Tell the judge what is allowed, not only what is forbidden.** In an informal check with 12 hand-written drafts, the stand-in judge prompt found all the bad ones but rejected most of the good ones. It treated "our team will contact you" as promising a date. A second prompt that listed the allowed follow-ups rejected all the bad ones and none of the good ones, with Ministral and with Qwen3.5 9B. That is weak evidence: the second prompt was written after seeing the failures on the same drafts, and one of its examples is close to them. The lesson for T5.3 is to check its real prompt on known good and bad drafts. If the judge rejects nearly everything, `judge_good` can't show a drop.
 - **Turn Ollama's cloud features off** (`OLLAMA_NO_CLOUD=1`, or `disable_ollama_cloud` in `~/.ollama/server.json`) and never use a `cloud` tag. Ollama also offers hosted models, and this project uses none.
 
@@ -142,7 +143,8 @@ The last two scenarios both lower the mean pass rate by about 20 points. An unch
 - **Latency drifts during a run.** In both timing runs, triage slowed down after about 3 minutes of steady work: reading a prompt went from about 1.5 to 2 seconds, with the same number of tokens. The mean of the third trial was 12% and 20% above the fastest trial. The judge and the small model showed no such trend. The cause isn't known; heat or battery power would fit, caching doesn't.
   - The margin for `latency_ms` is 25%, so this matters if it hits only one of two compared runs. Runs that will be compared need the same conditions: on mains power, with no other heavy work.
   - A larger smoke suite runs longer, so the hours in §5 may be too low.
-  - The A/A runs in T7.1 show how often `latency_ms` raises a false alarm.
+  - No A/A pair in T7.1 failed on `latency_ms`, but [a later repeat of an A/A run did](../mutation-study/README.md#a-false-alarm-after-the-study).
+- **`latency_ms` depends on `num_batch`,** the number of prompt tokens that are read at once. The client didn't send it at first, so Ollama chose 512 or 1024 by the free memory, and with 1024 it could reuse less of the previous prompt. That alone was enough to fail an unchanged candidate. Now the client sends 512, the value that the committed baseline had.
 - **Whether `model-small` gets worse is not known yet.** If the small model does as well as the large one, the mutant survives, and that is a result to report.
 - **Known risk with schemas:** an open report says Ollama can emit keys in alphabetical order instead of the schema's order ([ollama#18717](https://github.com/ollama/ollama/issues/18717)). In the v0.40.25 code, the chosen models don't take the affected path. The timing run found every key in order.
 
@@ -161,7 +163,7 @@ Everything below was read on 2026-12-23. The measured values come from [`docs/lo
   - [`manifest/manifest.go`](https://github.com/ollama/ollama/blob/v0.40.25/manifest/manifest.go): `runnerPreferences` puts MLX first on Apple Silicon
   - [`api/types.go`](https://github.com/ollama/ollama/blob/v0.40.25/api/types.go) and [`llm/llama_server.go`](https://github.com/ollama/ollama/blob/v0.40.25/llm/llama_server.go): the default seed is −1 and is passed on to llama.cpp
   - [`server/routes.go`](https://github.com/ollama/ollama/blob/v0.40.25/server/routes.go): model settings override runtime defaults and request settings override both; which models take the path in ollama#18717
-  - [`server/sched.go`](https://github.com/ollama/ollama/blob/v0.40.25/server/sched.go): changed options reload a GGUF model
+  - [`server/sched.go`](https://github.com/ollama/ollama/blob/v0.40.25/server/sched.go): changed options reload a GGUF model. `automaticGenerationBatch` chooses `num_batch` when neither the model nor the request sets it (read on 2026-12-24)
   - [`app/updater/updater.go`](https://github.com/ollama/ollama/blob/v0.40.25/app/updater/updater.go) and [`updater_darwin.go`](https://github.com/ollama/ollama/blob/v0.40.25/app/updater/updater_darwin.go): the automatic update setting, and installation at startup
 - **Ollama [v0.40.0 release notes](https://github.com/ollama/ollama/releases/tag/v0.40.0):** supported models run on MLX by default on Apple Silicon.
 - **Ollama's registry:** `qwen3.5:9b` and `qwen3.5:2b` each list a llama.cpp build and an MLX build. The three chosen tags hold a single GGUF build. Their default settings were read there too.

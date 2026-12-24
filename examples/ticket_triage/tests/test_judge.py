@@ -64,7 +64,7 @@ def test_exact_request() -> None:
             {"role": "user", "content": user},
         ],
         "format": JUDGE_SCHEMA,
-        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 512},
+        "options": {"temperature": 0, "num_ctx": 8192, "num_batch": 512, "num_predict": 512},
         "stream": False,
         "think": False,
     }

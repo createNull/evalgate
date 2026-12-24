@@ -35,12 +35,14 @@ MODELS = {"standard": "qwen3.5:9b-q4_K_M", "small": "qwen3.5:2b-q4_K_M"}
 # (tools/server/README.md, `--samplers`), so with top_p 0.8 a label can only change when the
 # model is less than 80% sure of it. This mutant may therefore survive.
 TEMPERATURES = {"normal": 0.7, "high": 1.5}
-# ADR-0002 section 4, the same for both model sizes.
+# ADR-0002 section 4, the same for both model sizes. Without num_batch, Ollama picks a value by
+# the free memory, and latency_ms changes with it.
 FIXED_OPTIONS: Mapping[str, float] = {
     "top_p": 0.8,
     "top_k": 20,
     "presence_penalty": 1.5,
     "num_ctx": 8192,
+    "num_batch": 512,
     "num_predict": 1024,
 }
 

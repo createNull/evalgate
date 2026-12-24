@@ -14,7 +14,7 @@ from ticket_triage.triage import escape_block_text, parse_reply, prompt_file, re
 JUDGE_MODEL = "ministral-3:14b-instruct-2512-q4_K_M"
 JUDGE_PROMPT_VERSION = "judge.v1"
 # ADR-0002 section 4.
-JUDGE_OPTIONS = {"temperature": 0, "num_ctx": 8192, "num_predict": 512}
+JUDGE_OPTIONS = {"temperature": 0, "num_ctx": 8192, "num_batch": 512, "num_predict": 512}
 
 
 class JudgeOutput(BaseModel):
