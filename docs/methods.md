@@ -77,7 +77,7 @@ The report renderer summarizes a single run without a baseline: per-metric total
 
 ## Testing the gate itself: mutants and A/A runs
 
-power.md uses simulated data. A **mutation study** asks the same two questions of a real system. `evalgate mutate run` runs the system's own eval command once per variant, and gates every result with the normal policy. `evalgate mutate collect` reports the same study from existing files.
+power.md uses simulated data. A **mutation study** asks the same two questions of a real system. `evalgate mutate run` runs the system's own eval command once per variant, and gates every result with the normal policy. `evalgate mutate collect` reports the same study from existing files. [docs/mutation-study](mutation-study/README.md) is the study of the ticket_triage example.
 
 - **Does the gate catch a real regression?** A **mutant** is the system with one thing made worse on purpose, such as a weaker prompt or a smaller model. The gate compares it with the baseline. A mutant is **killed** if the verdict is FAIL. INCONCLUSIVE never kills, even under `on_inconclusive: fail`, because nothing was detected. The **mutation score** is the number of killed mutants out of all mutants.
 - **Does the gate stay quiet when nothing changed?** An **A/A run** repeats the baseline with no change. Every pair among the baseline and the A/A runs is gated, the earlier one as the baseline, and a FAIL is a **false alarm**. Half of the A/A runs go before the mutants and half after, so slow drift, such as a laptop that gets hotter, shows up as a difference.
