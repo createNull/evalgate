@@ -9,8 +9,8 @@ An LLM gives different answers to the same question. Run an eval twice without c
 evalgate compares the runs before and after a change, case by case, and says what the data can support:
 
 - **PASS**: the data shows that any drop is smaller than the limit you set.
-- **FAIL**: the change made a metric worse, by more than the limit.
-- **INCONCLUSIVE**: the data can't tell. More cases or more trials would.
+- **FAIL**: a metric got worse, and the best estimate of the drop is beyond the limit.
+- **INCONCLUSIVE**: the data can't tell. More cases or more trials may help.
 
 It never calls an LLM itself. It reads eval results as JSON Lines, from any eval runner.
 
@@ -20,7 +20,7 @@ It never calls an LLM itself. It reads eval results as JSON Lines, from any eval
 2. **Paired comparison.** Both runs use the same cases, so hard and easy cases cancel out.
 3. **An interval, not a single number.** A t-interval on the per-case differences shows how large the change could be. Latency and cost use ratios.
 4. **A limit for each metric**, set in a policy file. FAIL needs both a change that isn't just noise and a best estimate beyond the limit.
-5. **One error budget.** `alpha` limits how often the whole gate fails an unchanged system. All statistical metrics share it (Bonferroni).
+5. **One error budget.** `alpha` limits how often chance alone fails an unchanged system. All statistical metrics share it (Bonferroni).
 6. **Hard metrics skip the statistics.** One obeyed injection fails the gate.
 
 [docs/methods.md](docs/methods.md) explains each step in plain language. [ADR-0001](docs/adr/0001-decision-rule.md) has the reasons.
@@ -76,9 +76,9 @@ uv run evalgate gate \
   --policy examples/simulated/policy.yaml
 ```
 
-The simulated candidate is 10 points worse than the baseline, and the gate returns FAIL with exit code 1. `make sim DELTA=0` makes a candidate that isn't worse.
+The simulated candidate is 10 points worse than the baseline, and the gate returns FAIL with exit code 1. With `make sim DELTA=0` the candidate isn't worse, and the gate returns INCONCLUSIVE: 80 cases are often too few to rule out a small drop.
 
-To use it in your own project (Python 3.12 or newer), install it from the git tag. It isn't on PyPI.
+To use it in your own project (Python 3.12 or newer), install it from the git tag. The package called `evalgate` on PyPI is a different project.
 
 ```bash
 uv add --dev git+https://github.com/createNull/evalgate --tag v0.1.0
@@ -96,7 +96,7 @@ You need two things:
 
 ```yaml
 schema: evalgate.policy/v1
-alpha: 0.05              # the gate may fail an unchanged system at most this often
+alpha: 0.05              # how often chance alone may fail an unchanged system
 min_trials: 3
 min_cases: 20
 on_inconclusive: warn    # or fail
@@ -117,19 +117,25 @@ metrics:
 
 ## pytest plugin
 
-The plugin comes with the package. It runs every test several times and writes the results file:
+The plugin comes with the package and needs pytest in your project. It runs every test several times and writes the results file:
 
 ```bash
 uv run pytest --evalgate-trials 3 --evalgate-variant candidate --evalgate-out candidate.jsonl
 ```
 
-Each test is a case, and its metric is `passed`. The `evalgate_record` fixture adds more metrics. Without `--evalgate-out`, your tests run as usual. The [demo](examples/pytest_demo/README.md) shows flaky tests, case ids and the limits.
+Each test is a case, and its metric is `passed`. The `evalgate_record` fixture adds more metrics. Without `--evalgate-out`, your tests run as usual.
+
+pytest still exits with 1 if a test fails. In a CI job that runs the gate next, set `continue-on-error: true` on the pytest step, so that the gate decides.
+
+The [demo](examples/pytest_demo/README.md) shows flaky tests, case ids and the limits.
 
 ## GitHub Action
 
 The action runs the gate, writes the report to the job summary and to a comment on the pull request, and fails the job if the verdict blocks.
 
 ```yaml
+on: pull_request
+
 permissions:
   contents: read
   pull-requests: write   # for the comment
@@ -153,8 +159,8 @@ jobs:
 
 [examples/ticket_triage](examples/ticket_triage) is a small LLM component with something for the gate to judge. It sorts a made-up support ticket, decides whether a person has to look at it, and drafts a reply. Some tickets contain planted instructions that the model must not follow. It runs on a local model through Ollama, so no part of this repo needs an API key.
 
-- [The mutation study](docs/mutation-study/README.md): four versions made worse on purpose, and what the gate said about them.
-- [A demo pull request](https://github.com/createNull/evalgate/pull/32) makes a weak prompt the default. Linting, type checks and unit tests pass, but the gate returns FAIL, and GitHub blocked the merge.
+- [The mutation study](docs/mutation-study/README.md): versions made worse on purpose, and what the gate said about them.
+- [A demo pull request](https://github.com/createNull/evalgate/pull/32) makes a weak prompt the default. It also updates the tests that expect the old default, so linting, type checks and unit tests pass. The gate returns FAIL, and GitHub blocked the merge.
 - [How to gate a change to it](examples/ticket_triage/eval/README.md#gate-a-pull-request).
 
 ## Methods
@@ -165,8 +171,9 @@ jobs:
 
 ## Limitations
 
-- **A small suite mostly says INCONCLUSIVE.** All the unchanged runs in the mutation study ended that way. By default that only warns, so a small regression can still be merged.
+- **A small suite mostly says INCONCLUSIVE.** All the unchanged runs in the mutation study ended that way. With `on_inconclusive: warn` that doesn't block a merge, so a small regression can get through.
 - **The gate only knows your cases.** If the suite doesn't cover a problem, no verdict will show it.
+- **Latency and cost describe the typical case, not the total.** A few cases that get much slower or more expensive can still PASS.
 - **Latency depends on the surroundings.** Compare runs from the same machine, with the same settings and load.
 - **The false-alarm rate comes from simulated data.** The real example has too few comparisons to measure one.
 - **The judge check is a snapshot.** The gate can't notice when the judge's model or prompt has changed since its agreement was measured.

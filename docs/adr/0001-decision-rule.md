@@ -127,7 +127,7 @@ Holm's step-down procedure (§3, Options) was not measured.
 ## Consequences
 
 - **What alpha bounds:** a false FAIL on an unchanged system is bounded by `alpha` across all statistical metrics, and a false PASS on a regression of at least m is bounded per metric by alpha/k. Both bounds assume each interval actually reaches its stated coverage, and both are worst cases. T3.2 measures the actual rates.
-- **More INCONCLUSIVE at small sizes.** With about 30 cases the interval is often wider than m, so neither PASS nor FAIL can be shown. This is honest rather than a defect: it tells the user to add cases or trials. `on_inconclusive: warn` (the default) keeps it from blocking. T3.2 reports how many cases and trials it takes to reach PASS or FAIL.
+- **More INCONCLUSIVE at small sizes.** With about 30 cases the interval is often wider than m, so neither PASS nor FAIL can be shown. This is honest rather than a defect: it tells the user to add cases or trials. `on_inconclusive: warn` keeps it from blocking. T3.2 reports how many cases and trials it takes to reach PASS or FAIL.
 - **Less power per metric:** Bonferroni lowers each metric's power to detect a regression as the number of gated metrics grows. A policy with fewer gated metrics (moving some to `info`) gets more power on the rest.
 - **Assumptions and limitations:**
   - **Cases are independent.** If cases come in related groups, such as several questions about one passage, the intervals are too narrow. That would need clustered standard errors (Miller 2024, §2.2), which evalgate doesn't implement in v1.

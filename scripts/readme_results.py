@@ -54,6 +54,13 @@ def _field(obj: Any, key: str, path: Path) -> Any:
     return obj[key]
 
 
+def _verdict(obj: Any, path: Path) -> str:
+    verdict = _field(obj, "verdict", path)
+    if verdict not in VERDICTS:
+        raise ReadmeError(f"{path}: unknown verdict {verdict!r}")
+    return str(verdict)
+
+
 def _code_list(names: list[str]) -> str:
     return ", ".join(f"`{name}`" for name in names) if names else "–"
 
@@ -69,13 +76,11 @@ def _mutation_section(path: Path) -> str:
     for mutant in _field(report, "mutants", path):
         change = f"`{_field(mutant, 'variant', path)}`: {_field(mutant, 'description', path)}"
         failing = [str(m) for m in _field(mutant, "failing_metrics", path)]
-        verdict = _field(mutant, "verdict", path)
+        verdict = _verdict(mutant, path)
         escaped = change.replace("|", "\\|")
         rows.append(f"| {escaped} | {verdict} | {_code_list(failing)} |")
     comparisons = _field(report, "comparisons", path)
-    counts = Counter(_field(c, "verdict", path) for c in comparisons)
-    if set(counts) - set(VERDICTS):
-        raise ReadmeError(f"{path}: unknown comparison verdict in {sorted(counts)}")
+    counts = Counter(_verdict(c, path) for c in comparisons)
     parts = [f"{counts[v]} {v}" for v in VERDICTS if counts[v]]
     failing_all = sorted({str(m) for c in comparisons for m in _field(c, "failing_metrics", path)})
     unchanged = f"nothing ({len(comparisons)} comparisons of unchanged runs)"
@@ -177,7 +182,9 @@ def _judge_section(path: Path) -> str:
     n = int(_field(report, "n_compared", path))
     if round(float(_field(view, "agreement_share", path)) * n) != agree:
         raise ReadmeError(f"{path}: confusion_matrix does not match agreement_share")
-    kappa = float(_field(view, "kappa", path))
+    if _field(view, "kappa", path) is None:
+        raise ReadmeError(f"{path}: kappa is undefined")
+    kappa = float(view["kappa"])
     low = float(_field(view, "kappa_low", path))
     high = float(_field(view, "kappa_high", path))
     confidence = float(_field(report, "confidence", path)) * 100

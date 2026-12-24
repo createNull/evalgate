@@ -52,7 +52,7 @@ Each gated metric has a threshold: `min_effect` for pass rates (for example, 5 p
 
 A metric also needs enough cases. Below the policy's `min_cases` paired cases (default 20), it stays INCONCLUSIVE, because a handful of cases can't support a guarantee either way.
 
-INCONCLUSIVE is a real answer, not an error. With few cases, the interval is often too wide to prove anything either way. The policy's `on_inconclusive` setting decides whether that blocks the merge (`fail`) or only warns (`warn`, the default).
+INCONCLUSIVE is a real answer, not an error. With few cases, the interval is often too wide to prove anything either way. The policy's `on_inconclusive` setting decides whether that blocks the merge (`fail`) or only warns (`warn`).
 
 A FAIL needs the best estimate to be worse than the threshold. So a drop exactly at the threshold is FAILed at most about half the time, however much data there is. The gate is built to catch drops clearly beyond the threshold.
 

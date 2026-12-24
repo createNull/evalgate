@@ -201,6 +201,46 @@ def test_missing_power_size_exits_2(tmp_path: Path) -> None:
     assert result.stderr == f"readme_results: error: {power}: no row for 80 cases × 3 trials\n"
 
 
+@pytest.mark.parametrize(
+    ("report", "old", "new", "problem"),
+    [
+        (3, '"verdict": "INCONCLUSIVE"', '"verdict": "MAYBE"', "unknown verdict 'MAYBE'"),
+        (3, '"verdict": "PASS"', '"verdict": "MAYBE"', "unknown verdict 'MAYBE'"),
+        (3, '"baseline_records": 6', '"baseline_records": 5', "whole number of trials"),
+        (3, '"baseline_cases": 2, ', "", "has no key 'baseline_cases'"),
+        (5, "0.4% [0.1%, 1.2%]", "0.4%", "cannot read '0.4%'"),
+        (5, "| cases | trials | gate FAIL (95% Wilson) | alpha |", "| a | b | c | d |", "column"),
+        (5, "| 40 | 3 | 2.0% [1.4%, 2.8%] | 5.0% |", "| 40 | 3 |", "wrong number of cells"),
+        (7, '"agreement_share": 0.9', '"agreement_share": 0.8', "does not match agreement_share"),
+        (7, '"kappa": 0.75', '"kappa": null', "kappa is undefined"),
+    ],
+    ids=[
+        "mutant-verdict",
+        "comparison-verdict",
+        "part-of-a-trial",
+        "missing-key",
+        "no-interval",
+        "missing-column",
+        "short-row",
+        "agreement-mismatch",
+        "undefined-kappa",
+    ],
+)
+def test_report_errors_exit_2(
+    tmp_path: Path, report: int, old: str, new: str, problem: str
+) -> None:
+    args = _write_inputs(tmp_path, _readme_with_markers())
+    path = Path(args[report])
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    result = _run(*args)
+    assert result.returncode == 2, result.stderr
+    assert result.stderr.count("\n") == 1
+    assert result.stderr.startswith("readme_results: error: ")
+    assert problem in result.stderr
+
+
 def test_missing_report_file_exits_2(tmp_path: Path) -> None:
     args = _write_inputs(tmp_path, _readme_with_markers())
     Path(args[3]).unlink()
