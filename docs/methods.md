@@ -1,6 +1,6 @@
 # Methods
 
-How evalgate turns eval results into a verdict, in plain language. The reasons for each choice are in [ADR-0001](adr/0001-decision-rule.md). This is a first draft: the mutation-testing, A/A and judge-agreement sections arrive with their tasks.
+How evalgate turns eval results into a verdict, in plain language. The reasons for each choice are in [ADR-0001](adr/0001-decision-rule.md). This is a first draft: the judge-agreement section arrives with its task.
 
 ## What goes in
 
@@ -75,7 +75,20 @@ The report renderer summarizes a single run without a baseline: per-metric total
 - **Small suites catch only large drops.** Read the 20-case rows of power.md before relying on a 20-case smoke suite: smaller drops mostly end INCONCLUSIVE. Policies with more gated metrics (a larger k) need even more data, because each metric's interval gets wider.
 - **Use at least 3 trials per case.** With a single trial on 20–30 cases, the share of drops at the threshold that PASS measured above its alpha/k bound. With 3 or more trials it varies from cell to cell around the bound, and on average it sits on it.
 
+## Testing the gate itself: mutants and A/A runs
+
+power.md uses simulated data. A **mutation study** asks the same two questions of a real system. `evalgate mutate run` runs the system's own eval command once per variant, and gates every result with the normal policy. `evalgate mutate collect` reports the same study from existing files.
+
+- **Does the gate catch a real regression?** A **mutant** is the system with one thing made worse on purpose, such as a weaker prompt or a smaller model. The gate compares it with the baseline. A mutant is **killed** if the verdict is FAIL. INCONCLUSIVE never kills, even under `on_inconclusive: fail`, because nothing was detected. The **mutation score** is the number of killed mutants out of all mutants.
+- **Does the gate stay quiet when nothing changed?** An **A/A run** repeats the baseline with no change. Every pair among the baseline and the A/A runs is gated, the earlier one as the baseline, and a FAIL is a **false alarm**. Half of the A/A runs go before the mutants and half after, so slow drift, such as a laptop that gets hotter, shows up as a difference.
+
+How to read the numbers:
+
+- **They are counts, not rates.** A study has a few mutants and a few A/A pairs, and pairs that share a run aren't independent. "0 of 3" doesn't show that the false-alarm rate is low. power.md measures that rate, on simulated data.
+- **A surviving mutant isn't always a gap in the gate.** The change may not have made the system worse, or the suite may be too small to show it.
+- **A hard metric can fail an A/A run.** That is a real violation in one run, not a statistical false alarm, and `alpha` doesn't cover it. The report counts these separately. A baseline that itself violates a hard metric is refused, because every mutant that shares the violation would look killed.
+- **Read the warnings.** The report says when a mutant's tags are the same as an unchanged run's, so its switch may never have reached the system, and when the study's runs come from different commits.
+
 ## Still to come
 
-- **Mutation testing and A/A runs** (T6.1): seeded regressions the gate should catch, and baseline-vs-baseline runs that it should pass.
 - **Judge agreement** (T6.4): whether the LLM judge's labels agree with human labels (Cohen's kappa).
