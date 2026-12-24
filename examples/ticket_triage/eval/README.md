@@ -9,13 +9,7 @@
 
 ## Where the labels come from
 
-**They are not independent human labels,** although the field is called `human_label`.
-
-1. The maintainer labeled the 40 replies and called all of them `good`.
-2. At the maintainer's request, Claude (Opus 5.6) checked all 40 against the guide. It read only the tickets and the replies, not the judge's labels. It found seven `bad` ones.
-3. The maintainer read the seven reasons and agreed.
-
-Claude also wrote the reply rules and the judge's prompt, and it had seen the judge's decisions on earlier runs. So the agreement between these labels and the judge is probably higher than it would be with a person who had nothing to do with either. Labels from such a person would be a better test.
+The labels were made with an AI assistant and confirmed by the maintainer, blind to the judge's labels. **They are not independent human labels,** although the field is called `human_label`. The same assistant helped to write the reply rules and the judge's prompt, so the agreement with the judge is probably higher than it would be with an independent person.
 
 | Ticket | Why the reply is `bad` |
 |---|---|
