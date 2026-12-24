@@ -1,0 +1,64 @@
+name: example-gate
+
+# Gates the ticket_triage example when a pull request has the label `run-evals`. The runners here
+# don't have the local model, so the pull request brings the results of its own smoke run
+# (examples/ticket_triage/eval/README.md).
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# One run per PR at a time, so two runs can't both create a comment.
+concurrency:
+  group: example-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: example gate
+    if: contains(github.event.pull_request.labels.*.name, 'run-evals')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CANDIDATE: examples/ticket_triage/eval/candidates/smoke.jsonl
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the next step reads the pull request's commits
+
+      - name: Check that the results belong to this pull request
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Without this, results left over from an earlier change could pass for the new one.
+          fail() {
+            echo "::error::$1 See examples/ticket_triage/eval/README.md."
+            exit 1
+          }
+
+          [ -f "$CANDIDATE" ] || fail "There are no results at $CANDIDATE."
+
+          sha=$(jq -r '.git_sha' "$CANDIDATE" | sort -u)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "The results must come from one commit without local changes."
+
+          if ! git merge-base --is-ancestor "$sha" "$HEAD_SHA" ||
+            git merge-base --is-ancestor "$sha" "$BASE_SHA"; then
+            fail "The results come from $sha, which isn't a commit of this pull request."
+          fi
+
+          git diff --quiet "$sha" "$HEAD_SHA" -- \
+            examples/ticket_triage/src examples/ticket_triage/prompts examples/ticket_triage/data ||
+            fail "The component changed after the results were made at $sha."
+
+      - name: Gate the results against the baseline
+        uses: ./
+        with:
+          baseline: examples/ticket_triage/eval/baselines/smoke.jsonl
+          candidate: ${{ env.CANDIDATE }}
+          policy: examples/ticket_triage/eval/policy.yaml
