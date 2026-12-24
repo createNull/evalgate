@@ -180,3 +180,14 @@ jobs:
 - **No adapters yet** for the log formats of other eval frameworks. They have to write the JSON Lines format.
 
 ## How this was built
+
+[Claude Code](https://claude.com/claude-code) wrote the code and the docs, this section included. It started from the maintainer's plan, project rules and results format, and the maintainer made the main decisions.
+
+- **The work** was split into small tasks, usually with one pull request each, under the rules in [CLAUDE.md](CLAUDE.md). [Two subagents](.claude/agents) took on tasks: Haiku the fully specified ones, Sonnet the statistics and other logic. The main session reviewed their diffs.
+- **The maintainer** chose the decision rule, the minimum number of cases and the interval for latency ([ADR-0001](docs/adr/0001-decision-rule.md)). They approved [the local model](docs/adr/0002-local-model.md), and set [the limit for the judge](docs/adr/0003-judge-threshold.md) before its agreement was measured. They also approved the merges.
+
+Mistakes were caught in three ways:
+
+- **Known answers.** The statistics functions are [tested](tests/unit) against hand-computed or published examples.
+- **A critic agent** looked for mistakes in most of the larger changes. It found, for example, that a candidate with most of its cases missing could PASS. That was [fixed before the merge](https://github.com/createNull/evalgate/pull/9). The critic is also Claude, so it isn't an independent reviewer.
+- **Measuring.** The first interval method passed its tests, but simulations showed that it was [too narrow at about 30 cases](docs/adr/0001-decision-rule.md#context). Repeating an unchanged run exposed [a server setting that nobody had set](docs/mutation-study/README.md#a-false-alarm-after-the-study).
