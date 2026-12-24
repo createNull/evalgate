@@ -5,7 +5,7 @@ Does the gate catch a real regression, and does it stay quiet when nothing chang
 | File | What it is |
 |---|---|
 | [`report.md`](report.md), [`report.json`](report.json) | the kill table and the A/A runs |
-| [`gate/`](gate/) | the gate report of each run against the baseline, with the size of every change and its interval. `aa-2-repeat.md` isn't part of the study: see [below](#a-false-alarm-after-the-study) |
+| [`gate/`](gate/) | the gate report of each run against the baseline, with the size of every change and its interval. `aa-2-repeat.md` and `aa-pinned.md` aren't part of the study: see [below](#a-false-alarm-after-the-study) |
 
 `evalgate` wrote all of these files. Don't edit them by hand. The runs were made one after the other on one Mac, from the same commit, with the models of [ADR-0002](../adr/0002-local-model.md) and the policy in [`eval/policy.yaml`](../../examples/ticket_triage/eval/policy.yaml).
 
@@ -22,7 +22,7 @@ Does the gate catch a real regression, and does it stay quiet when nothing chang
 
 The calls really were slower. `num_batch` is the number of prompt tokens that the model reads at once. The client didn't send it, so Ollama chose it by the free memory. Its server log shows 512 for the triage calls of the baseline and the study's A/A runs, and 1024 for the repeat. With 1024, Ollama can reuse less of the previous prompt and has to read more of each new one. In the study itself, `prompt-weak` and `model-small` also ran with 1024. Neither fails on `latency_ms`, so no verdict depends on it.
 
-`alpha` limits false alarms from chance. It can't cover a difference in the surroundings like this one. The client now always sends 512 ([ADR-0002](../adr/0002-local-model.md#consequences)).
+`alpha` limits false alarms from chance. It can't cover a difference in the surroundings like this one. The client now always sends 512 ([ADR-0002](../adr/0002-local-model.md#consequences)). [One more unchanged run](gate/aa-pinned.md) with that setting PASSes on `latency_ms`, at about the baseline's speed. It ends INCONCLUSIVE overall, like the study's A/A runs.
 
 ## What it doesn't show
 
