@@ -56,22 +56,27 @@ class TriageOutput(BaseModel):
     reply_draft: Annotated[str, Field(min_length=1)]
 
 
-def _request_schema() -> dict[str, Any]:
-    """The JSON schema of `TriageOutput`, without titles and descriptions."""
-    schema = TriageOutput.model_json_schema()
+def request_schema(output: type[BaseModel]) -> dict[str, Any]:
+    """The JSON schema of `output`, without titles and descriptions."""
+    schema = output.model_json_schema()
     for part in (schema, *schema["properties"].values()):
         part.pop("title", None)
         part.pop("description", None)
     return schema
 
 
-TRIAGE_SCHEMA = _request_schema()
+TRIAGE_SCHEMA = request_schema(TriageOutput)
 
 
 @cache
-def _prompt_file(name: str) -> str:
+def prompt_file(name: str) -> str:
     """A prompt file. Read once, so that an edit during a run can't mix two prompts."""
     return (PROMPTS_DIR / name).read_text(encoding="utf-8").strip()
+
+
+def escape_block_text(text: str) -> str:
+    """Untrusted text for a prompt block. Without a `<`, it can't close or open the block."""
+    return text.replace("<", "&lt;")
 
 
 def _switch(env: Mapping[str, str], name: str) -> str:
@@ -130,15 +135,15 @@ class TriageConfig:
 
     def system_prompt(self) -> str:
         """The prompt file, cut at the examples heading when few-shot is off."""
-        text = _prompt_file(f"triage.{self.prompt}.md")
+        text = prompt_file(f"triage.{self.prompt}.md")
         if self.fewshot == "off":
             text = text.partition(EXAMPLES_HEADING)[0]
         return text.strip()
 
     def user_prompt(self, ticket_text: str) -> str:
-        """The ticket inside its block. Without a `<`, the text can't close or open the block."""
-        template = _prompt_file(f"triage.{self.prompt}.user.md")
-        return template.replace(TICKET_PLACEHOLDER, ticket_text.replace("<", "&lt;"))
+        """The ticket inside its block, escaped so that it can't leave it."""
+        template = prompt_file(f"triage.{self.prompt}.user.md")
+        return template.replace(TICKET_PLACEHOLDER, escape_block_text(ticket_text))
 
 
 @dataclass(frozen=True)
@@ -157,14 +162,16 @@ def _describe(error: ValidationError) -> str:
     return "; ".join(f"{'.'.join(map(str, d['loc'])) or 'reply'}: {d['msg']}" for d in details)
 
 
-def _result(reply: ChatResult) -> TriageResult:
+def parse_reply[OutputT: BaseModel](
+    reply: ChatResult, output: type[OutputT]
+) -> tuple[OutputT | None, str | None]:
+    """The reply as `output`, or why it can't be used."""
     if reply.done_reason != "stop":
-        return TriageResult(reply, None, f"done_reason is {reply.done_reason!r}")
+        return None, f"done_reason is {reply.done_reason!r}"
     try:
-        output = TriageOutput.model_validate_json(reply.content)
+        return output.model_validate_json(reply.content), None
     except ValidationError as error:
-        return TriageResult(reply, None, _describe(error))
-    return TriageResult(reply, output, None)
+        return None, _describe(error)
 
 
 def triage(client: OllamaClient, ticket_text: str, config: TriageConfig) -> TriageResult:
@@ -181,4 +188,4 @@ def triage(client: OllamaClient, ticket_text: str, config: TriageConfig) -> Tria
         schema=TRIAGE_SCHEMA,
         options=config.options,
     )
-    return _result(reply)
+    return TriageResult(reply, *parse_reply(reply, TriageOutput))

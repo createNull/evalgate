@@ -37,5 +37,11 @@ power: POWER_OUT = docs/power.md
 power:
 	uv run --all-packages python -m simulated.power --repetitions "$(REPS)" --out "$(POWER_OUT)"
 
+# Same scoping as `sim`. Calls the local model. TRIAGE_* variables reach the script and switch
+# the component; VARIANT only names the run: make example-eval VARIANT=weak TRIAGE_PROMPT=weak.
+example-eval: SUITE = smoke
+example-eval: TRIALS = 3
+example-eval: VARIANT = baseline
+example-eval: OUT = examples/ticket_triage/out/$(VARIANT).jsonl
 example-eval:
-	@echo "example-eval: not implemented"
+	uv run --all-packages python -m ticket_triage.evaluate --suite "$(SUITE)" --trials "$(TRIALS)" --variant "$(VARIANT)" --out "$(OUT)"

@@ -1,5 +1,8 @@
 """A small client for `POST /api/chat` on a local Ollama server.
 
+It also reads the server's version and the digests of the installed models, so that a run can
+record what answered it. Those requests aren't model calls and don't count against the cap.
+
 It caps the model calls, retries temporary transport problems and reports usage. It returns
 whatever the model said: judging the answer is the caller's job, and an unusable answer is
 never retried, because that would hide the regressions the gate should see.
@@ -42,6 +45,8 @@ class HttpReply:
 
 # (url, request body, timeout in seconds). Raises OSError or HTTPException if there is no response.
 Exchange = Callable[[str, bytes, float], HttpReply]
+# (url, timeout). The same for a GET.
+Fetch = Callable[[str, float], HttpReply]
 
 
 class CallLimitError(Exception):
@@ -89,9 +94,32 @@ class _ChatResponse(BaseModel):
     eval_count: int = 0
 
 
+class _VersionResponse(BaseModel):
+    version: str
+
+
+class _InstalledModel(BaseModel):
+    name: str
+    digest: str
+
+
+class _TagsResponse(BaseModel):
+    models: list[_InstalledModel]
+
+
 def urllib_exchange(url: str, body: bytes, timeout: float) -> HttpReply:
-    """POST `body` as JSON. Proxy settings are ignored: the server is local."""
+    """POST `body` as JSON."""
     request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    return _open(request, timeout)
+
+
+def urllib_fetch(url: str, timeout: float) -> HttpReply:
+    """GET `url`."""
+    return _open(urllib.request.Request(url), timeout)
+
+
+def _open(request: urllib.request.Request, timeout: float) -> HttpReply:
+    """Send the request. Proxy settings are ignored: the server is local."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(request, timeout=timeout) as response:
@@ -125,11 +153,15 @@ def _status_error(reply: HttpReply) -> RequestError:
     return RequestError(message)
 
 
-def _chat_result(body: bytes, attempts: int) -> ChatResult:
+def _parsed[ResponseT: BaseModel](body: bytes, response: type[ResponseT]) -> ResponseT:
     try:
-        response = _ChatResponse.model_validate_json(body)
+        return response.model_validate_json(body)
     except ValidationError as error:
         raise RequestError(f"unexpected response from Ollama: {error}") from error
+
+
+def _chat_result(body: bytes, attempts: int) -> ChatResult:
+    response = _parsed(body, _ChatResponse)
     return ChatResult(
         content=response.message.content,
         done_reason=response.done_reason,
@@ -152,6 +184,7 @@ class OllamaClient:
         host: str = DEFAULT_HOST,
         timeout: float = REQUEST_TIMEOUT_SECONDS,
         exchange: Exchange = urllib_exchange,
+        fetch: Fetch = urllib_fetch,
         pause: Callable[[float], None] = time.sleep,
     ) -> None:
         self._max_calls = max_calls
@@ -159,7 +192,29 @@ class OllamaClient:
         self._host = host
         self._timeout = timeout
         self._exchange = exchange
+        self._fetch = fetch
         self._pause = pause
+
+    def version(self) -> str:
+        """The version of the Ollama server."""
+        return self._get("/api/version", _VersionResponse).version
+
+    def model_digests(self, models: Sequence[str]) -> dict[str, str]:
+        """The first 12 characters of each model's digest. A missing model is an error."""
+        installed = {m.name: m.digest[:12] for m in self._get("/api/tags", _TagsResponse).models}
+        for model in models:
+            if model not in installed:
+                raise RequestError(f"{model} isn't installed. Run: ollama pull {model}")
+        return {model: installed[model] for model in models}
+
+    def _get[ResponseT: BaseModel](self, path: str, response: type[ResponseT]) -> ResponseT:
+        try:
+            reply = self._fetch(f"{self._host}{path}", self._timeout)
+        except (OSError, http.client.HTTPException) as error:
+            raise _transport_error(error, self._host) from error
+        if reply.status != 200:
+            raise _status_error(reply)
+        return _parsed(reply.body, response)
 
     def chat(
         self,

@@ -17,6 +17,7 @@ from ticket_triage.client import (
     OllamaClient,
     RequestError,
     urllib_exchange,
+    urllib_fetch,
 )
 
 pytestmark = pytest.mark.unit
@@ -229,6 +230,11 @@ def test_retries_count_against_the_cap() -> None:
 
 
 class _Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(404 if self.path == "/missing" else 200)
+        self.end_headers()
+        self.wfile.write(b"got " + self.path.encode())
+
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/slow":
@@ -276,3 +282,72 @@ def test_real_refused_connection_says_ollama_isnt_running() -> None:
 
     with pytest.raises(RequestError, match="isn't running"):
         chat(OllamaClient(1, host=host, timeout=5))
+
+
+TAGS = {
+    "models": [
+        {"name": "big:9b", "model": "big:9b", "digest": "0123456789abcdef0123", "size": 1},
+        {"name": "judge:14b", "model": "judge:14b", "digest": "fedcba9876543210fedc"},
+    ]
+}
+
+
+class FakeFetch:
+    def __init__(self, outcome: HttpReply | Exception) -> None:
+        self.outcome = outcome
+        self.requests: list[tuple[str, float]] = []
+
+    def __call__(self, url: str, timeout: float) -> HttpReply:
+        self.requests.append((url, timeout))
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+def test_version_and_digests_are_read_and_are_not_model_calls() -> None:
+    version = FakeFetch(HttpReply(200, b'{"version": "0.40.25"}'))
+    tags = FakeFetch(HttpReply(200, json.dumps(TAGS).encode()))
+
+    assert OllamaClient(0, fetch=version).version() == "0.40.25"
+    digests = OllamaClient(0, fetch=tags).model_digests(["judge:14b", "big:9b"])
+
+    assert digests == {"judge:14b": "fedcba987654", "big:9b": "0123456789ab"}
+    assert version.requests == [("http://localhost:11434/api/version", 180)]
+    assert tags.requests == [("http://localhost:11434/api/tags", 180)]
+
+
+def test_missing_model_is_named_with_the_pull_command() -> None:
+    client = OllamaClient(0, fetch=FakeFetch(HttpReply(200, json.dumps(TAGS).encode())))
+
+    with pytest.raises(RequestError, match=r"small:2b isn't installed.*ollama pull small:2b"):
+        client.model_digests(["big:9b", "small:2b"])
+
+
+@pytest.mark.parametrize(
+    ("outcome", "message"),
+    [
+        (urllib.error.URLError(ConnectionRefusedError()), "isn't running"),
+        (TimeoutError(), "no response"),
+        (http.client.BadStatusLine("junk"), "junk"),
+        (HttpReply(500, b'{"error": "boom"}'), "HTTP 500: boom"),
+        (HttpReply(200, b"{}"), "unexpected response"),
+    ],
+    ids=["refused", "timeout", "bad-status", "500", "unexpected"],
+)
+def test_failed_reads_raise_request_error(outcome: HttpReply | Exception, message: str) -> None:
+    client = OllamaClient(0, fetch=FakeFetch(outcome))
+
+    with pytest.raises(RequestError, match=message):
+        client.version()
+
+
+@pytest.mark.parametrize(("path", "status"), [("/api/tags", 200), ("/missing", 404)])
+def test_urllib_fetch_gets_and_returns_any_status(
+    server_url: str, path: str, status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+    monkeypatch.delenv("no_proxy", raising=False)
+
+    reply = urllib_fetch(server_url + path, 5)
+
+    assert reply == HttpReply(status, b"got " + path.encode())
