@@ -17,6 +17,7 @@ The task list lives in `PLAN.md` (local only, not committed). Start every sessio
 | `make arch` | Architecture checks |
 | `make sim` | Generate simulated results (examples/simulated) |
 | `make power` | Run the power and false-alarm study, write docs/power.md |
+| `make readme` | Fill the results tables in README.md from the committed reports |
 | `make example-eval TRIALS=… VARIANT=… OUT=…` | Run the ticket-triage example eval (calls the local model, call-capped) |
 
 ## Architecture boundaries
