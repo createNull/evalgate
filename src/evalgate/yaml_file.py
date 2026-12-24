@@ -36,11 +36,17 @@ def _format_validation_error(path: Path, what: str, exc: ValidationError) -> str
 
 
 def load_yaml_model[ModelT: BaseModel](
-    path: Path, model: type[ModelT], *, what: str, error: type[ValueError]
+    path: Path,
+    model: type[ModelT],
+    *,
+    what: str,
+    error: type[ValueError],
+    context: object = None,
 ) -> ModelT:
     """Read, parse and validate a YAML file; raise `error` naming the file on any problem.
 
-    `what` names the kind of file in the message, for example "policy".
+    `what` names the kind of file in the message, for example "policy". `context` is
+    Pydantic's validation context, for validators of the model.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -55,6 +61,6 @@ def load_yaml_model[ModelT: BaseModel](
     if not isinstance(raw, dict):
         raise error(f"{path}: {what} must be a mapping at the top level")
     try:
-        return model.model_validate(raw)
+        return model.model_validate(raw, context=context)
     except ValidationError as exc:
         raise error(_format_validation_error(path, what, exc)) from exc

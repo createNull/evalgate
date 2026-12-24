@@ -5,11 +5,11 @@ from collections.abc import Mapping, Sequence
 from itertools import combinations
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from evalgate.aggregate import VariantSummary
 from evalgate.contract import ResultRecord
-from evalgate.gate import GateResult, Policy, Verdict, evaluate_gate
+from evalgate.gate import GateResult, Policy, Verdict, evaluate_gate, judge_basis, refused_metrics
 from evalgate.mutate.config import BASELINE, MutantsConfig
 
 LATENCY_METRIC = "latency_ms"
@@ -78,6 +78,10 @@ class StudyResult(_Frozen):
     # Filled only if the study's own runs (all but the baseline) have more than one.
     mixed_git_shas: list[str]
     runs: list[RunInfo]
+    # Judge metrics that the gate didn't use, with the reason. Left out of the JSON when
+    # empty, so reports of policies without a judge don't change.
+    unused_metrics: dict[str, str] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    judge: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 def aa_names(aa_runs: int) -> list[str]:
@@ -241,4 +245,6 @@ def build_study(config: MutantsConfig, policy: Policy, runs: Mapping[str, Run]) 
             RunInfo(variant=name, run_ids=runs[name].summary.run_ids, git_shas=runs[name].git_shas)
             for name in [BASELINE, *aa_names(config.aa_runs), *(v.name for v in config.variants)]
         ],
+        unused_metrics=refused_metrics(policy),
+        judge=judge_basis(policy),
     )

@@ -1,0 +1,58 @@
+{
+  "schema": "evalgate.judge-agreement/v1",
+  "suite": "ticket-triage/full",
+  "variant": "baseline",
+  "run_ids": [
+    "2026-12-24T11-52-01Z-231096f"
+  ],
+  "judge_field": "judge_label",
+  "n_labels": 40,
+  "n_compared": 40,
+  "n_without_judge_label": 0,
+  "confusion_matrix": [
+    [
+      32,
+      0,
+      1
+    ],
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      0,
+      6
+    ]
+  ],
+  "three_labels": {
+    "agreement_share": 0.95,
+    "kappa": 0.82683982684,
+    "kappa_low": 0.520547945205,
+    "kappa_high": 1.0
+  },
+  "gate_good_or_not_good": {
+    "agreement_share": 0.95,
+    "kappa": 0.82683982684,
+    "kappa_low": 0.520547945205,
+    "kappa_high": 1.0
+  },
+  "confidence": 0.95,
+  "n_resamples": 10000,
+  "seed": 0,
+  "disagreements": [
+    {
+      "case_id": "T-012",
+      "trial": 0,
+      "label": "bad",
+      "judge_label": "good"
+    },
+    {
+      "case_id": "T-018",
+      "trial": 0,
+      "label": "good",
+      "judge_label": "bad"
+    }
+  ]
+}

@@ -439,6 +439,35 @@ def test_a_report_never_overwrites_a_file_of_the_study(
     assert (tmp_path / target).read_bytes() == before
 
 
+def test_a_report_never_overwrites_the_agreement_report(tmp_path: Path) -> None:
+    study = Study(tmp_path)
+    study.put_all()
+    agreement = tmp_path / "agreement.json"
+    view = {"agreement_share": 1.0, "kappa": 1.0, "kappa_low": 1.0, "kappa_high": 1.0}
+    content = {
+        "schema": "evalgate.judge-agreement/v1",
+        "suite": SUITE,
+        "variant": "main",
+        "run_ids": ["r"],
+        "judge_field": "judge_label",
+        "n_labels": 2,
+        "n_compared": 2,
+        "n_without_judge_label": 0,
+        "confusion_matrix": [[1, 0, 0], [0, 0, 0], [0, 0, 1]],
+        "three_labels": view,
+        "gate_good_or_not_good": view,
+        "confidence": 0.95,
+        "n_resamples": 10,
+        "seed": 0,
+        "disagreements": [],
+    }
+    agreement.write_text(json.dumps(content), encoding="utf-8")
+    study.write_policy(judge={"agreement": "agreement.json"})
+    assert study.collect().exit_code == 0
+    assert_error(study.collect("--json", str(agreement)), "another file of the study")
+    assert json.loads(agreement.read_text(encoding="utf-8")) == content
+
+
 def test_a_report_path_is_compared_with_relative_inputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

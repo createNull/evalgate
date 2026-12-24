@@ -1,6 +1,6 @@
 # Methods
 
-How evalgate turns eval results into a verdict, in plain language. The reasons for each choice are in [ADR-0001](adr/0001-decision-rule.md). This is a first draft: the judge-agreement section arrives with its task.
+How evalgate turns eval results into a verdict, in plain language. The reasons for each choice are in [ADR-0001](adr/0001-decision-rule.md). [Can the judge be trusted?](#can-the-judge-be-trusted) covers metrics that an LLM judge produces.
 
 ## What goes in
 
@@ -89,6 +89,22 @@ How to read the numbers:
 - **A hard metric can fail an A/A run.** That is a real violation in one run, not a statistical false alarm, and `alpha` doesn't cover it. The report counts these separately. A baseline that itself violates a hard metric is refused, because every mutant that shares the violation would look killed.
 - **Read the warnings.** The report says when a mutant's tags are the same as an unchanged run's, so its switch may never have reached the system, and when the study's runs come from different commits.
 
-## Still to come
+## Can the judge be trusted?
 
-- **Judge agreement** (T6.4): whether the LLM judge's labels agree with human labels (Cohen's kappa).
+Some metrics come from a second LLM that acts as a **judge**, for example `judge_good`: did the judge call the reply good? The gate can only be as right as the judge. So before using such a metric, evalgate compares the judge with a **labels file**: a sample of replies, each labeled good, acceptable or bad without looking at the judge's answer. `evalgate judge-agreement` compares the two sides reply by reply. A reply for which the judge gave no usable answer is left out and counted.
+
+**Percent agreement** is the share of replies where both sides say the same. It isn't enough on its own. Suppose 90% of the replies in the labels file are good, and the judge says "good" to everything without reading it. The two agree on 90% of the replies, and the judge can't tell a good reply from a bad one.
+
+**Cohen's kappa** takes out the agreement that chance alone would give, from how often each side uses each category:
+
+`kappa = (observed agreement − chance agreement) / (1 − chance agreement)`
+
+1 means full agreement, 0 means no better than chance, and below 0 means worse than chance. The judge that always says "good" gets 0. If both sides put every reply in one and the same category, chance agreement is already 100% and kappa is undefined: such a sample can't tell anything about the judge.
+
+The report shows kappa twice, for the three labels and for **good or not good**. The gate uses the second, because that is what `judge_good` counts: a judge that mixes up "acceptable" and "bad" does the metric no harm. The confusion matrix and the list of disagreements show where the two sides differ.
+
+A kappa from a few dozen replies is uncertain. The report puts a 95% **interval** around it with a percentile bootstrap: it draws replies from the sample at random, with repeats, many times, and computes kappa for each draw. A draw in which kappa is undefined counts as 0. With few labels, or few replies that aren't good, the interval is wide, and a little narrower than it should be. If the two sides agree on every reply, every draw gives the same kappa and the interval has no width. That doesn't make kappa certain: a few more replies could still change it.
+
+**In the gate.** A metric with `requires_judge: true` is used only if the policy's `judge.agreement` names the JSON report (a path relative to the policy file) that report compares at least `min_cases` replies (the same minimum as for the gate's own cases, 20 by default), and the good-or-not kappa in it is at least `judge.min_kappa`. The gate compares the kappa itself with the limit, not an end of its interval. Without the report, without `min_kappa`, with too few replies, with an undefined kappa or with a kappa below the limit, the metric is **not used**: it gets no verdict, has no say in the overall one and isn't counted in k. The reports say so in their header, with the reason. When the metric is used, the header gives the kappa and the number of replies instead. If the primary metric is refused, the gate stops with an input error instead, so that it can't PASS without it.
+
+The report is a measurement of one judge, on one sample. Measure again after a change to the judge's prompt or model: the gate can't notice such a change, and it doesn't check that the report belongs to the runs it compares.
