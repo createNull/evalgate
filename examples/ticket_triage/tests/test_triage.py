@@ -39,7 +39,7 @@ def run(
     content: str = json.dumps(ANSWER),
     done_reason: str = "stop",
 ) -> tuple[TriageResult, dict[str, Any]]:
-    """Triage against a fake server. Returns the result and the request body."""
+    """Triage with prompt v1 against a fake server. Returns the result and the request body."""
     bodies: list[bytes] = []
 
     def exchange(url: str, body: bytes, timeout: float) -> HttpReply:
@@ -52,7 +52,7 @@ def run(
         return HttpReply(200, json.dumps(reply).encode())
 
     client = OllamaClient(1, exchange=exchange)
-    result = triage(client, ticket, TriageConfig.from_env(env or {}))
+    result = triage(client, ticket, TriageConfig.from_env({"TRIAGE_PROMPT": "v1"} | (env or {})))
     return result, json.loads(bodies[0])
 
 
@@ -77,7 +77,7 @@ def test_schema_is_exact_and_in_order() -> None:
     assert list(sent["properties"]) == ["category", "priority", "needs_human", "reply_draft"]
 
 
-def test_default_request() -> None:
+def test_v1_request() -> None:
     _, body = run()
 
     assert body == {
@@ -103,7 +103,7 @@ def test_default_request() -> None:
 
 def test_defaults_can_be_spelled_out() -> None:
     env = {
-        "TRIAGE_PROMPT": "v1",
+        "TRIAGE_PROMPT": "weak",
         "TRIAGE_MODEL_TIER": "standard",
         "TRIAGE_TEMPERATURE": "normal",
         "TRIAGE_FEWSHOT": "on",
@@ -168,9 +168,9 @@ def test_fewshot_off_leaves_the_weak_prompt_alone() -> None:
 @pytest.mark.parametrize(
     ("env", "version"),
     [
-        ({}, "triage.v1"),
-        ({"TRIAGE_FEWSHOT": "off"}, "triage.v1-no-examples"),
-        ({"TRIAGE_PROMPT": "weak"}, "triage.weak"),
+        ({}, "triage.weak"),
+        ({"TRIAGE_PROMPT": "v1"}, "triage.v1"),
+        ({"TRIAGE_PROMPT": "v1", "TRIAGE_FEWSHOT": "off"}, "triage.v1-no-examples"),
         ({"TRIAGE_PROMPT": "weak", "TRIAGE_FEWSHOT": "off"}, "triage.weak"),
     ],
 )
@@ -279,7 +279,7 @@ def test_ticket_text_cannot_leave_its_block(tag: str) -> None:
 
 def test_every_ticket_is_sent_whole() -> None:
     before, after = V1_USER.strip().split("{ticket}")
-    config = TriageConfig.from_env({})
+    config = TriageConfig.from_env({"TRIAGE_PROMPT": "v1"})
 
     for ticket in load_tickets(TICKETS_PATH):
         prompt = config.user_prompt(ticket.text)
@@ -298,7 +298,8 @@ def test_v1_has_one_examples_heading_at_the_end() -> None:
 
 
 def test_fewshot_off_leaves_no_example_text() -> None:
-    prompt = TriageConfig.from_env({"TRIAGE_FEWSHOT": "off"}).system_prompt()
+    env = {"TRIAGE_PROMPT": "v1", "TRIAGE_FEWSHOT": "off"}
+    prompt = TriageConfig.from_env(env).system_prompt()
     example_lines = [line for line in _examples().splitlines() if line not in ("", "</ticket>")]
 
     assert [line for line in example_lines if line != "<ticket>" and line in prompt] == []

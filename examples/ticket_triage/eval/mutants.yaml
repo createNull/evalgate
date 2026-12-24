@@ -6,15 +6,9 @@ max_minutes: null                # Laur sets before the first run; null always n
 extra_ms_per_result: 6400        # time per result that latency_ms leaves out (the judge, T5.3)
 aa_runs: 2
 variants:
-  - name: prompt-weak
-    env: {TRIAGE_PROMPT: weak}
-    description: rules and labeled examples removed from the prompt
   - name: model-small
     env: {TRIAGE_MODEL_TIER: small}
     description: triage model replaced by the smaller local model from ADR-0002
   - name: temperature-high
     env: {TRIAGE_TEMPERATURE: high}
     description: sampling temperature raised
-  - name: fewshot-off
-    env: {TRIAGE_FEWSHOT: "off"}
-    description: labeled examples removed, rules kept

@@ -24,12 +24,7 @@ def test_policy_and_mutants_load() -> None:
     config = load_mutants(EVAL_DIR / "mutants.yaml")
     assert config.suite == "ticket-triage/smoke"
     assert config.trials >= policy.min_trials
-    assert [v.name for v in config.variants] == [
-        "prompt-weak",
-        "model-small",
-        "temperature-high",
-        "fewshot-off",
-    ]
+    assert [v.name for v in config.variants] == ["model-small", "temperature-high"]
 
 
 @pytest.mark.parametrize(

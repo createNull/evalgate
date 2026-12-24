@@ -472,6 +472,7 @@ def _file(name: str) -> str:
 V1 = _file("triage.v1.md")
 NO_EXAMPLES = V1.partition("\n## Examples\n")[0].strip()
 V1_HASH = _hash(V1, _file("triage.v1.user.md"))
+WEAK_HASH = _hash(_file("triage.weak.md"), _file("triage.weak.user.md"))
 DEFAULT_TAGS = {
     "split": "dev",
     "model": TRIAGE_MODEL,
@@ -479,11 +480,11 @@ DEFAULT_TAGS = {
     "judge_model": JUDGE_MODEL,
     "judge_digest": "cccccccccccc",
     "runtime_version": "0.40.25",
-    "prompt_version": "triage.v1",
-    "prompt_hash": V1_HASH,
+    "prompt_version": "triage.weak",
+    "prompt_hash": WEAK_HASH,
     "judge_prompt_version": "judge.v1",
     "judge_prompt_hash": _hash(_file("judge.v1.md"), _file("judge.v1.user.md")),
-    "triage_prompt": "v1",
+    "triage_prompt": "weak",
     "triage_model_tier": "standard",
     "triage_temperature": "normal",
     "triage_fewshot": "on",
@@ -495,12 +496,8 @@ DEFAULT_TAGS = {
     [
         ({}, {}),
         (
-            {"TRIAGE_PROMPT": "weak"},
-            {
-                "triage_prompt": "weak",
-                "prompt_version": "triage.weak",
-                "prompt_hash": _hash(_file("triage.weak.md"), _file("triage.weak.user.md")),
-            },
+            {"TRIAGE_PROMPT": "v1"},
+            {"triage_prompt": "v1", "prompt_version": "triage.v1", "prompt_hash": V1_HASH},
         ),
         (
             {"TRIAGE_MODEL_TIER": "small"},
@@ -512,15 +509,16 @@ DEFAULT_TAGS = {
         ),
         ({"TRIAGE_TEMPERATURE": "high"}, {"triage_temperature": "high"}),
         (
-            {"TRIAGE_FEWSHOT": "off"},
+            {"TRIAGE_PROMPT": "v1", "TRIAGE_FEWSHOT": "off"},
             {
+                "triage_prompt": "v1",
                 "triage_fewshot": "off",
                 "prompt_version": "triage.v1-no-examples",
                 "prompt_hash": _hash(NO_EXAMPLES, _file("triage.v1.user.md")),
             },
         ),
     ],
-    ids=["default", "weak", "small", "high", "no-fewshot"],
+    ids=["default", "v1", "small", "high", "no-fewshot"],
 )
 def test_tags(out: Path, env: dict[str, str], changes: dict[str, str]) -> None:
     fake = FakeOllama()
@@ -717,7 +715,7 @@ def test_bad_switch(out: Path, capsys: pytest.CaptureFixture[str]) -> None:
 @pytest.mark.parametrize(
     "env",
     [
-        {"TRIAGE_PROMPT": "weak"},
+        {"TRIAGE_PROMPT": "v1"},
         {"TRIAGE_MODEL_TIER": "small"},
         {"TRIAGE_TEMPERATURE": "high"},
         {"TRIAGE_FEWSHOT": "off"},
@@ -786,7 +784,7 @@ def test_progress_and_summary_go_to_stderr(out: Path, capsys: pytest.CaptureFixt
     assert captured.out == ""
     lines = captured.err.splitlines()
     assert lines.pop(0) == (
-        "variant baseline: triage_prompt=v1, triage_model_tier=standard, "
+        "variant baseline: triage_prompt=weak, triage_model_tier=standard, "
         "triage_temperature=normal, triage_fewshot=on"
     )
     # Trial 1 is calls 2 to 42 without the failed call 3: the mean of 0.02, 0.04..0.42.

@@ -22,7 +22,7 @@ TICKET_PLACEHOLDER = "{ticket}"
 
 # The first value of each switch is the default.
 SWITCHES = {
-    "TRIAGE_PROMPT": ("v1", "weak"),
+    "TRIAGE_PROMPT": ("weak", "v1"),
     "TRIAGE_MODEL_TIER": ("standard", "small"),
     "TRIAGE_TEMPERATURE": ("normal", "high"),
     "TRIAGE_FEWSHOT": ("on", "off"),
