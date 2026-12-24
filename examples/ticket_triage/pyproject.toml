@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Example LLM target for evalgate."
 requires-python = ">=3.12"
 dependencies = [
+    "evalgate",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.4",
 ]
@@ -11,3 +12,6 @@ dependencies = [
 [build-system]
 requires = ["uv_build>=0.9.25,<0.10.0"]
 build-backend = "uv_build"
+
+[tool.uv.sources]
+evalgate = { workspace = true }

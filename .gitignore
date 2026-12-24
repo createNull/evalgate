@@ -23,3 +23,6 @@ examples/simulated/out/
 
 # pytest demo output
 examples/pytest_demo/out/
+
+# Example eval output
+examples/ticket_triage/out/
