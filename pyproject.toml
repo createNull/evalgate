@@ -45,7 +45,7 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "examples/ticket_triage/src", "examples/ticket_triage/tests", "examples/simulated/src", "examples/pytest_demo"]
+files = ["src", "tests", "scripts", "examples/ticket_triage/src", "examples/ticket_triage/tests", "examples/simulated/src", "examples/pytest_demo"]
 
 # scikit-learn ships no type information.
 [[tool.mypy.overrides]]

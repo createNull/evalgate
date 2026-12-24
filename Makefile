@@ -1,4 +1,4 @@
-.PHONY: setup lint fmt type test arch sim power example-eval
+.PHONY: setup lint fmt type test arch sim power readme example-eval
 
 setup:
 	uv sync --locked --all-packages
@@ -36,6 +36,10 @@ power: REPS = 1000
 power: POWER_OUT = docs/power.md
 power:
 	uv run --all-packages python -m simulated.power --repetitions "$(REPS)" --out "$(POWER_OUT)"
+
+# Fills the results tables in README.md from the committed reports.
+readme:
+	uv run python scripts/readme_results.py
 
 # Same scoping as `sim`. Calls the local model. TRIAGE_* variables reach the script and switch
 # the component; VARIANT only names the run: make example-eval VARIANT=weak TRIAGE_PROMPT=weak.
