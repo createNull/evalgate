@@ -61,3 +61,17 @@ Package map: `contract/` (results schema, loader, validation) · `aggregate/` (p
 - Conventional commits. One task per branch and PR. Squash merge when CI is green.
 - Decisions with trade-offs get an ADR in `docs/adr/`. Statistical methods are explained in plain language in `docs/methods.md`.
 - Example-target prompts live in `examples/ticket_triage/prompts/` as versioned files; the prompt version is recorded in every result.
+
+## Agent skills
+
+### Issue tracker
+
+Tickets are task entries in the local `PLAN.md`; this repo has no GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default role names, written as a `Status:` sub-bullet on a task entry. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the root, ADRs in `docs/adr/`. See `docs/agents/domain.md`.
