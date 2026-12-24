@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from typing import Final
 
 from evalgate.mutate import AAResult, MutantResult, RunInfo, StudyResult
+from evalgate.report.gate_report import _judge, _not_used
 from evalgate.report.markdown import _DASH, _code
 
 MUTATION_REPORT_SCHEMA: Final = "evalgate.mutation/v1"
@@ -93,6 +94,10 @@ def _header(study: StudyResult) -> str:
             "- This policy also blocks on INCONCLUSIVE. That counts neither as killed nor as a "
             "false alarm here."
         )
+    if study.unused_metrics:
+        lines.append(_not_used(study.unused_metrics))
+    if study.judge:
+        lines.append(_judge(study.judge))
     return "\n".join(lines)
 
 

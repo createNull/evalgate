@@ -6,6 +6,9 @@ from evalgate.gate.engine import (
     MetricVerdict,
     Verdict,
     evaluate_gate,
+    judge_basis,
+    judge_refusal,
+    refused_metrics,
 )
 from evalgate.gate.policy import (
     ContinuousMetric,
@@ -31,5 +34,8 @@ __all__ = [
     "ProportionMetric",
     "Verdict",
     "evaluate_gate",
+    "judge_basis",
+    "judge_refusal",
     "load_policy",
+    "refused_metrics",
 ]

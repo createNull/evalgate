@@ -15,11 +15,13 @@ from evalgate.aggregate import AggregationError, VariantSummary, aggregate_resul
 from evalgate.contract import ResultsValidationError, load_results
 from evalgate.gate import GateInputError, Policy, PolicyError, evaluate_gate, load_policy
 from evalgate.judge import (
+    AgreementError,
     Label,
     LabelsError,
     check_labels_match,
     label_sample,
     load_labels,
+    measure_agreement,
     sample_records,
     save_labels,
 )
@@ -36,6 +38,8 @@ from evalgate.mutate import (
     run_study,
 )
 from evalgate.report import (
+    render_agreement_json,
+    render_agreement_markdown,
     render_gate_json,
     render_gate_markdown,
     render_markdown,
@@ -176,8 +180,8 @@ StudyJsonOption = Annotated[
 
 
 @contextmanager
-def _study_errors() -> Iterator[None]:
-    """Every error of a study is exit 2: exit 1 would read as "the gate blocks"."""
+def _errors_exit_2() -> Iterator[None]:
+    """Every error is exit 2: exit 1 would read as "the gate blocks"."""
     try:
         yield
     except (
@@ -187,6 +191,8 @@ def _study_errors() -> Iterator[None]:
         ResultsValidationError,
         AggregationError,
         GateInputError,
+        LabelsError,
+        AgreementError,
         OSError,
     ) as exc:
         raise _error(str(exc)) from exc
@@ -207,7 +213,10 @@ def _study_inputs(
 ) -> tuple[MutantsConfig, Policy, Run]:
     config = load_mutants(config_path)
     policy = load_policy(policy_path)
-    check_outputs(outputs, [config_path, policy_path, baseline_path], results_dir, config)
+    inputs = [config_path, policy_path, baseline_path]
+    if policy.judge.agreement is not None:
+        inputs.append(policy.judge.agreement.path)
+    check_outputs(outputs, inputs, results_dir, config)
     return config, policy, load_baseline(baseline_path, config, policy)
 
 
@@ -248,7 +257,7 @@ def mutate_run(
     json_out: StudyJsonOption = None,
 ) -> None:
     """Run the study's command once per variant and A/A run, then report the study."""
-    with _study_errors():
+    with _errors_exit_2():
         outputs = [path for path in (report, json_out) if path is not None]
         config, policy, baseline = _study_inputs(
             config_path, policy_path, baseline_path, out_dir, outputs
@@ -278,7 +287,7 @@ def mutate_collect(
     json_out: StudyJsonOption = None,
 ) -> None:
     """Report a study from existing results files."""
-    with _study_errors():
+    with _errors_exit_2():
         outputs = [path for path in (report, json_out) if path is not None]
         config, policy, baseline = _study_inputs(
             config_path, policy_path, baseline_path, results_dir, outputs
@@ -356,3 +365,45 @@ def label(
         _echo(f"All {len(sample)} labeled in {out_path}.\n")
     else:
         _echo(f"{len(labels)} of {len(sample)} done. Run the same command to go on.\n")
+
+
+@app.command("judge-agreement")
+def judge_agreement(
+    labels_path: Annotated[Path, typer.Option("--labels", help="Labels file (labels.jsonl).")],
+    results_path: Annotated[
+        Path, typer.Option("--results", help="Results file that holds the labeled replies.")
+    ],
+    judge_field: Annotated[
+        str, typer.Option("--judge-field", help="Field of the artifacts with the judge's label.")
+    ],
+    seed: Annotated[int, typer.Option("--seed", min=0, help="Seed for the intervals.")] = 0,
+    report: StudyReportOption = None,
+    json_out: StudyJsonOption = None,
+) -> None:
+    """Measure how well the judge agrees with a labels file. Exit 0 on success, 2 on error.
+    The JSON report is what a policy's judge.agreement names.
+    """
+    with _errors_exit_2():
+        taken = {labels_path.resolve(), results_path.resolve()}
+        for output in (path for path in (report, json_out) if path is not None):
+            resolved = output.resolve()
+            # In a --results folder, an output could replace one of the results files.
+            # samefile: LABELS.jsonl is labels.jsonl on a Mac, and labels are made by hand.
+            if (
+                resolved in taken
+                or resolved.parent == results_path.resolve()
+                or (output.exists() and output.samefile(labels_path))
+            ):
+                raise AgreementError(f"{output} is an input or the other output: choose another")
+            taken.add(resolved)
+        agreement = measure_agreement(
+            load_results(results_path), load_labels(labels_path), judge_field, seed=seed
+        )
+        # Render both before writing either, so a rendering error leaves no partial output.
+        md = render_agreement_markdown(agreement)
+        js = render_agreement_json(agreement)
+        if report is not None:
+            report.write_text(md, encoding="utf-8")
+        if json_out is not None:
+            json_out.write_text(js, encoding="utf-8")
+        _echo(md)

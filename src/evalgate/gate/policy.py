@@ -1,7 +1,8 @@
 """The policy file (`policy.yaml`): thresholds and per-metric rules for the gate.
 
-The `judge` block and each metric's `requires_judge` flag are parsed and validated here but
-not acted on by the verdict engine; the judge-calibration task (T6.4) uses them.
+The `judge` block says how far the judge can be trusted: `min_kappa`, and in `agreement` the
+path of an `evalgate judge-agreement` JSON report, relative to the policy file. The verdict
+engine refuses `requires_judge` metrics unless the report's kappa is high enough.
 """
 
 import re
@@ -14,9 +15,12 @@ from pydantic import (
     Field,
     StrictBool,
     StrictInt,
+    ValidationInfo,
+    field_validator,
     model_validator,
 )
 
+from evalgate.judge import Agreement, load_agreement
 from evalgate.yaml_file import load_yaml_model
 
 SCHEMA_ID = "evalgate.policy/v1"
@@ -76,8 +80,28 @@ MetricPolicy = Annotated[
 ]
 
 
+class AgreementFile(_Frozen):
+    path: Path
+    report: Agreement
+
+
 class JudgeSettings(_Frozen):
-    min_kappa: Annotated[float, Field(ge=-1, le=1, allow_inf_nan=False)] | None = None
+    # Strict: `min_kappa: no` would otherwise mean 0, which every useless judge reaches.
+    min_kappa: Annotated[float, Field(strict=True, ge=-1, le=1, allow_inf_nan=False)] | None = None
+    # In the file: the report's path. Here: that path and the loaded report.
+    agreement: AgreementFile | None = None
+
+    @field_validator("agreement", mode="before")
+    @classmethod
+    def _load_report(cls, value: object, info: ValidationInfo) -> object:
+        if value is None or isinstance(value, AgreementFile):
+            return value
+        # The context is the policy file's folder. A mapping written into the policy itself
+        # is refused: the numbers must come from a report.
+        if not isinstance(value, str) or not isinstance(info.context, Path):
+            raise ValueError("must be the path of a JSON report of judge-agreement")
+        path = info.context / value
+        return AgreementFile(path=path, report=load_agreement(path))
 
 
 class Policy(_Frozen):
@@ -107,4 +131,4 @@ class Policy(_Frozen):
 
 def load_policy(path: Path) -> Policy:
     """Read, parse and validate a policy file; raise PolicyError naming the file on any problem."""
-    return load_yaml_model(path, Policy, what="policy", error=PolicyError)
+    return load_yaml_model(path, Policy, what="policy", error=PolicyError, context=path.parent)

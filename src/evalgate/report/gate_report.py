@@ -1,6 +1,7 @@
 """Markdown and JSON reports of a GateResult, tagged with their own schema name."""
 
 import json
+from collections.abc import Mapping
 from typing import Final
 
 from evalgate.gate import GateResult, MetricVerdict
@@ -40,6 +41,17 @@ def _reason(text: str) -> str:
     return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
 
+def _not_used(unused: Mapping[str, str]) -> str:
+    """The header line about judge metrics that the gate didn't use."""
+    listed = "; ".join(f"`{name}` ({_reason(reason)})" for name, reason in unused.items())
+    return f"- **Judge metrics not used:** {listed}"
+
+
+def _judge(basis: str) -> str:
+    """The header line about the judge behind the judge metrics that were used."""
+    return f"- Judge: {basis}"
+
+
 def _row(m: MetricVerdict) -> str:
     # Hard metrics check every candidate trial; pairing counts don't apply to them.
     pairing = (
@@ -51,7 +63,8 @@ def _row(m: MetricVerdict) -> str:
         f"`{m.metric}`",
         m.kind,
         m.direction or _DASH,
-        m.verdict or "info",
+        # Only info metrics and refused judge metrics have no verdict.
+        m.verdict or ("info" if m.kind == "info" else "not used"),
         _number(m.estimate, m.kind),
         _number(m.low, m.kind),
         _number(m.high, m.kind),
@@ -78,6 +91,7 @@ def _hard_section(hard: list[MetricVerdict]) -> str:
 def render_gate_markdown(result: GateResult) -> str:
     """Render the gate result as Markdown; the same input always gives the same text."""
     blocking = "yes" if result.blocking else "no"
+    unused = {m.metric: m.reason for m in result.metrics if not m.verdict and m.kind != "info"}
     header = "\n".join(
         [
             f"- Suite: {_code(result.suite, in_table=False)}",
@@ -88,6 +102,8 @@ def render_gate_markdown(result: GateResult) -> str:
             f"alpha {result.alpha}; intervals {_interval(result)}",
             "- Estimates: proportion = difference of pass rates, signed so negative is worse; "
             "continuous = geometric mean of per-case candidate ÷ baseline",
+            *([_not_used(unused)] if unused else []),
+            *([_judge(result.judge)] if result.judge else []),
         ]
     )
     table = "\n".join([_TABLE_HEADER, _TABLE_ALIGN, *(_row(m) for m in result.metrics)])

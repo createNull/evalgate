@@ -4,12 +4,13 @@ Per metric the cases are paired (same case in both runs, at least one value each
 always means worse. Proportion metrics use a paired t-interval of the difference of pass
 rates; continuous metrics use a paired t-interval on per-case log ratios (the geometric
 mean ratio); hard metrics count violations. Alpha is split across the statistical metrics
-(Bonferroni), and PASS means non-inferiority was shown (ADR-0001).
+(Bonferroni), and PASS means non-inferiority was shown (ADR-0001). A metric that requires a
+judge that may not be used gets no verdict.
 """
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from evalgate.aggregate import CaseMetricSummary, MetricSummary, VariantSummary
 from evalgate.gate.policy import (
@@ -46,6 +47,58 @@ class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+def judge_refusal(policy: Policy) -> str | None:
+    """Why `requires_judge` metrics may not be used, or None if they may."""
+    judge = policy.judge
+    if judge.agreement is None:
+        return "the policy has no judge.agreement report"
+    if judge.min_kappa is None:
+        return "judge.min_kappa is not set"
+    report = judge.agreement.report
+    # The same minimum as for the gate's own cases: two replies can give a kappa of 1.
+    if report.n_compared < policy.min_cases:
+        return (
+            f"the judge was compared on {report.n_compared} replies, "
+            f"below min_cases {policy.min_cases}"
+        )
+    # Good or not good, because that is what a judge metric counts.
+    kappa = report.gate_good_or_not_good.kappa
+    if kappa is None:
+        return "the judge's kappa for good or not good is undefined"
+    if _below(kappa, judge.min_kappa):
+        return (
+            f"the judge's kappa for good or not good is {kappa:.6g}, "
+            f"below judge.min_kappa {judge.min_kappa:g}"
+        )
+    return None
+
+
+def _judge_metrics(policy: Policy) -> list[str]:
+    return [
+        name
+        for name, rule in sorted(policy.metrics.items())
+        if isinstance(rule, ProportionMetric | ContinuousMetric) and rule.requires_judge
+    ]
+
+
+def refused_metrics(policy: Policy) -> dict[str, str]:
+    """The metrics that the gate won't use, each with the reason."""
+    reason = judge_refusal(policy)
+    return {} if reason is None else dict.fromkeys(_judge_metrics(policy), reason)
+
+
+def judge_basis(policy: Policy) -> str | None:
+    """What the trust in the judge rests on, or None if the gate uses no judge metric."""
+    judge = policy.judge
+    if not _judge_metrics(policy) or judge_refusal(policy) is not None or judge.agreement is None:
+        return None
+    report = judge.agreement.report
+    return (
+        f"kappa {report.gate_good_or_not_good.kappa:.4f} for good or not good on "
+        f"{report.n_compared} replies (judge.min_kappa {judge.min_kappa:g})"
+    )
+
+
 class MetricVerdict(_Frozen):
     metric: str
     kind: MetricKindName
@@ -80,6 +133,8 @@ class GateResult(_Frozen):
     candidate_variant: str
     primary_metric: str
     metrics: list[MetricVerdict]
+    # Left out of the JSON without judge metrics, so those reports don't change.
+    judge: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 _ACCEPTED_AGGREGATION_KINDS: dict[str, set[str]] = {
@@ -380,8 +435,14 @@ def _evaluate_metric(
     baseline: VariantSummary,
     candidate: VariantSummary,
     interval_confidence: float | None,
+    refusal: str | None,
 ) -> MetricVerdict:
     pairing = _pair(baseline, candidate, name)
+    if refusal is not None:
+        direction = (
+            rule.direction if isinstance(rule, ProportionMetric | ContinuousMetric) else None
+        )
+        return _verdict(name, rule.kind, direction, None, refusal, pairing, show_values=False)
     if isinstance(rule, ProportionMetric):
         return _proportion(name, rule, pairing, policy, _required(interval_confidence))
     if isinstance(rule, ContinuousMetric):
@@ -404,12 +465,31 @@ def evaluate_gate(
 ) -> GateResult:
     """Per-metric and overall verdicts; GateInputError if the runs cannot be compared."""
     _check_inputs(policy, baseline, candidate)
-    k = sum(1 for r in policy.metrics.values() if r.kind in ("proportion", "continuous"))
+    refused = refused_metrics(policy)
+    # Without this, a policy whose only statistical metric needs the judge would PASS.
+    if reason := refused.get(policy.primary_metric):
+        raise GateInputError(
+            f"primary_metric {policy.primary_metric!r} requires a judge that may not be "
+            f"used: {reason}"
+        )
+    # A refused metric isn't counted. That doesn't depend on the gate's data, so the error
+    # guarantee stays.
+    k = sum(
+        1
+        for name, r in policy.metrics.items()
+        if r.kind in ("proportion", "continuous") and name not in refused
+    )
     # Bonferroni: each bound is one-sided at 1 - alpha/k, i.e. two-sided at 1 - 2*alpha/k.
     interval_confidence = 1 - 2 * policy.alpha / k if k else None
     results = [
         _evaluate_metric(
-            name, policy.metrics[name], policy, baseline, candidate, interval_confidence
+            name,
+            policy.metrics[name],
+            policy,
+            baseline,
+            candidate,
+            interval_confidence,
+            refused.get(name),
         )
         for name in sorted(policy.metrics)
     ]
@@ -428,4 +508,5 @@ def evaluate_gate(
         candidate_variant=candidate.variant,
         primary_metric=policy.primary_metric,
         metrics=results,
+        judge=judge_basis(policy),
     )
