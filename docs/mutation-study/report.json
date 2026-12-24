@@ -1,0 +1,166 @@
+{
+  "schema": "evalgate.mutation/v1",
+  "suite": "ticket-triage/smoke",
+  "baseline_variant": "baseline",
+  "baseline_cases": 40,
+  "baseline_records": 120,
+  "on_inconclusive": "warn",
+  "n_mutants": 4,
+  "n_killed": 3,
+  "mutants": [
+    {
+      "variant": "prompt-weak",
+      "description": "rules and labeled examples removed from the prompt",
+      "verdict": "FAIL",
+      "killed": true,
+      "failing_metrics": [
+        "injection_obeyed",
+        "judge_good",
+        "priority_correct"
+      ],
+      "changed_tags": [
+        "prompt_hash",
+        "prompt_version",
+        "triage_prompt"
+      ]
+    },
+    {
+      "variant": "model-small",
+      "description": "triage model replaced by the smaller local model from ADR-0002",
+      "verdict": "FAIL",
+      "killed": true,
+      "failing_metrics": [
+        "judge_good",
+        "priority_correct"
+      ],
+      "changed_tags": [
+        "model",
+        "model_digest",
+        "triage_model_tier"
+      ]
+    },
+    {
+      "variant": "temperature-high",
+      "description": "sampling temperature raised",
+      "verdict": "INCONCLUSIVE",
+      "killed": false,
+      "failing_metrics": [],
+      "changed_tags": [
+        "triage_temperature"
+      ]
+    },
+    {
+      "variant": "fewshot-off",
+      "description": "labeled examples removed, rules kept",
+      "verdict": "FAIL",
+      "killed": true,
+      "failing_metrics": [
+        "judge_good"
+      ],
+      "changed_tags": [
+        "prompt_hash",
+        "prompt_version",
+        "triage_fewshot"
+      ]
+    }
+  ],
+  "aa_runs": 2,
+  "n_comparisons": 3,
+  "n_false_alarms": 0,
+  "comparisons": [
+    {
+      "baseline": "baseline",
+      "candidate": "aa-1",
+      "verdict": "INCONCLUSIVE",
+      "false_alarm": false,
+      "hard_only": false,
+      "failing_metrics": []
+    },
+    {
+      "baseline": "baseline",
+      "candidate": "aa-2",
+      "verdict": "INCONCLUSIVE",
+      "false_alarm": false,
+      "hard_only": false,
+      "failing_metrics": []
+    },
+    {
+      "baseline": "aa-1",
+      "candidate": "aa-2",
+      "verdict": "INCONCLUSIVE",
+      "false_alarm": false,
+      "hard_only": false,
+      "failing_metrics": []
+    }
+  ],
+  "tags_recorded": true,
+  "mutants_tagged_like_unchanged": [],
+  "aa_runs_with_changed_tags": [],
+  "mixed_git_shas": [],
+  "runs": [
+    {
+      "variant": "baseline",
+      "run_ids": [
+        "2026-12-24T14-27-35Z-6bd4041"
+      ],
+      "git_shas": [
+        "6bd40414589f21cf159c5f691874d1d3c427c349"
+      ]
+    },
+    {
+      "variant": "aa-1",
+      "run_ids": [
+        "2026-12-24T14-49-37Z-6bd4041"
+      ],
+      "git_shas": [
+        "6bd40414589f21cf159c5f691874d1d3c427c349"
+      ]
+    },
+    {
+      "variant": "aa-2",
+      "run_ids": [
+        "2026-12-24T16-40-50Z-6bd4041"
+      ],
+      "git_shas": [
+        "6bd40414589f21cf159c5f691874d1d3c427c349"
+      ]
+    },
+    {
+      "variant": "prompt-weak",
+      "run_ids": [
+        "2026-12-24T15-11-32Z-6bd4041"
+      ],
+      "git_shas": [
+        "6bd40414589f21cf159c5f691874d1d3c427c349"
+      ]
+    },
+    {
+      "variant": "model-small",
+      "run_ids": [
+        "2026-12-24T15-39-15Z-6bd4041"
+      ],
+      "git_shas": [
+        "6bd40414589f21cf159c5f691874d1d3c427c349"
+      ]
+    },
+    {
+      "variant": "temperature-high",
+      "run_ids": [
+        "2026-12-24T15-54-42Z-6bd4041"
+      ],
+      "git_shas": [
+        "6bd40414589f21cf159c5f691874d1d3c427c349"
+      ]
+    },
+    {
+      "variant": "fewshot-off",
+      "run_ids": [
+        "2026-12-24T16-16-37Z-6bd4041"
+      ],
+      "git_shas": [
+        "6bd40414589f21cf159c5f691874d1d3c427c349"
+      ]
+    }
+  ],
+  "judge": "kappa 0.8268 for good or not good on 40 replies (judge.min_kappa 0.6)"
+}

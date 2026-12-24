@@ -2,7 +2,8 @@
 
 | File | What it is |
 |---|---|
-| `policy.yaml`, `mutants.yaml` | the gate's policy and the mutation study |
+| `policy.yaml`, `mutants.yaml` | the gate's policy and the [mutation study](../../../docs/mutation-study/README.md) |
+| `baselines/smoke.jsonl` | the baseline that candidates are compared with: one run of the smoke suite (40 tickets, 3 trials) on `main` |
 | `labeling_guide.md` | the rules for labeling a reply, copied from `../data/spec.md` |
 | `labeled_run.jsonl` | one run of the full suite (60 tickets, 1 trial), with the LLM judge's labels |
 | `labels.jsonl` | labels for 40 of its replies, to compare with the judge |
