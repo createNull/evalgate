@@ -93,6 +93,7 @@ def test_default_request() -> None:
             "top_k": 20,
             "presence_penalty": 1.5,
             "num_ctx": 8192,
+            "num_batch": 512,
             "num_predict": 1024,
         },
         "stream": False,

@@ -87,6 +87,7 @@ How to read the numbers:
 - **They are counts, not rates.** A study has a few mutants and a few A/A pairs, and pairs that share a run aren't independent. "0 of 3" doesn't show that the false-alarm rate is low. power.md measures that rate, on simulated data.
 - **A surviving mutant isn't always a gap in the gate.** The change may not have made the system worse, or the suite may be too small to show it.
 - **A hard metric can fail an A/A run.** That is a real violation in one run, not a statistical false alarm, and `alpha` doesn't cover it. The report counts these separately. A baseline that itself violates a hard metric is refused, because every mutant that shares the violation would look killed.
+- **A FAIL can come from the surroundings.** `alpha` covers chance only. If the server, its settings or the load on the machine differ between two runs, `latency_ms` can fail although the component is the same. [It happened in the example.](mutation-study/README.md#a-false-alarm-after-the-study)
 - **Read the warnings.** The report says when a mutant's tags are the same as an unchanged run's, so its switch may never have reached the system, and when the study's runs come from different commits.
 
 ## Can the judge be trusted?
