@@ -23,7 +23,7 @@ GitHub's runners don't have the local model, so you make the results on your own
 
 3. Commit the results, push, and add the label `run-evals` to the pull request. If the branch falls behind `main`, merge `main` into it. A rebase changes the commits, and the results stop counting.
 
-The gate's report appears as a comment, and the check `example gate` fails if the verdict blocks the change. The check also fails, without a new comment, if the results don't come from a commit of the pull request, or if the component changed after that commit.
+The gate's report appears as a comment, and the check `example gate` fails if the verdict blocks the change ([example](https://github.com/createNull/evalgate/pull/32)). The check is required on `main`; without the label it's skipped, which GitHub counts as passed. The check also fails, without a new comment, if the results don't come from a commit of the pull request, or if the component changed after that commit.
 
 What it can't see:
 
